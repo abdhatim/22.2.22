@@ -19,7 +19,7 @@ Three free services, no credit card:
 ## 3. Put it online (GitHub Pages)
 1. Create a GitHub repo, upload all files from this folder.
 2. Settings → Pages → Deploy from branch → `main` / root.
-3. You get a link like `https://yourname.github.io/our-movies/`.
+3. You get a link like `https://abdhatim.github.io/22.2.22/`.
 4. On each iPhone: open the link in Safari → Share → **Add to Home Screen**.
 
 (Cloudflare Pages or Netlify drag-and-drop work the same way if you prefer.)

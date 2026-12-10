@@ -3,7 +3,7 @@
   "short_name": "22.2.22",
   "start_url": "./",
   "display": "standalone",
-  "background_color": "#14171c",
-  "theme_color": "#14171c",
+  "background_color": "#F2ECE1",
+  "theme_color": "#F2ECE1",
   "icons": [{ "src": "icon.png", "sizes": "512x512", "type": "image/png" }]
 }

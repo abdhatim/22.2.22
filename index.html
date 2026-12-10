@@ -4,53 +4,74 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>22.2.22</title>
-<meta name="theme-color" content="#14171c">
+<meta name="theme-color" content="#F2ECE1">
 <meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <meta name="apple-mobile-web-app-title" content="22.2.22">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
 <link rel="manifest" href="manifest.webmanifest">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Newsreader:opsz,wght@6..72,400..600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="style.css">
+<script>
+  (function () {
+    var pref = 'auto';
+    try { pref = localStorage.getItem('2222.mode') || 'auto'; } catch (e) {}
+    var dark = pref === 'evening' || (pref === 'auto' && window.matchMedia && matchMedia('(prefers-color-scheme: dark)').matches);
+    document.documentElement.dataset.mode = dark ? 'evening' : 'matinee';
+  })();
+</script>
 </head>
 <body>
 
-<header class="top">
-  <div class="brand">🎬 <span>22.2.22</span></div>
+<header class="masthead">
+  <a class="brand" href="#/" aria-label="22.2.22, back to the list"><span class="label admit">Admit two</span><span class="num">22.2.22</span></a>
   <div class="searchbox">
-    <input id="q" type="search" placeholder="Search any movie to add it…" autocomplete="off">
+    <label class="search" for="q">
+      <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+      <input id="q" type="search" placeholder="Search for a film to add" autocomplete="off" enterkeyhint="search">
+    </label>
     <div id="results" class="results" hidden></div>
   </div>
-  <div class="top-actions">
-    <button id="btn-import" class="ghost" title="Paste a list of titles">Import list</button>
-    <button id="btn-out" class="ghost" hidden>Sign out</button>
+  <div class="actions">
+    <button id="btn-import" class="text-btn label">Import list</button>
+    <a id="btn-me" class="seal" href="#/profile" aria-label="Your profile">·</a>
   </div>
 </header>
-
+<div class="perforation" aria-hidden="true"></div>
 <div id="banner" class="banner" hidden></div>
 
-<nav class="bar">
-  <div class="tabs">
-    <button class="tab" data-tab="watched">Watched <b id="n-watched">0</b></button>
-    <button class="tab" data-tab="watchlist">Watchlist <b id="n-watchlist">0</b></button>
+<main id="view-list" class="view">
+  <div class="programme">
+    <div class="tabs">
+      <button class="tab" data-tab="watched">Watched<sup id="n-watched">0</sup></button>
+      <button class="tab" data-tab="watchlist">Watchlist<sup id="n-watchlist">0</sup></button>
+    </div>
+    <div class="tools">
+      <label class="tool" for="filter"><span class="label">Filter</span><input id="filter" type="search" placeholder="Search this list" autocomplete="off"></label>
+      <label class="tool" for="sort"><span class="label">Sort</span>
+        <select id="sort">
+          <option value="recent">Recently added</option>
+          <option value="watched">Date seen</option>
+          <option value="rating">Our rating</option>
+          <option value="title">Title</option>
+          <option value="year">Year</option>
+        </select>
+      </label>
+    </div>
   </div>
-  <div class="tools">
-    <input id="filter" type="search" placeholder="Filter…">
-    <select id="sort">
-      <option value="recent">Recently added</option>
-      <option value="watched">Watched date</option>
-      <option value="rating">Our rating</option>
-      <option value="title">Title</option>
-      <option value="year">Year</option>
-    </select>
-  </div>
-</nav>
+  <div id="grid" class="grid"></div>
+  <div id="empty" class="empty" hidden></div>
+</main>
 
-<main id="grid" class="grid"></main>
-<p id="empty" class="empty" hidden></p>
+<main id="view-film" class="view" hidden></main>
+<main id="view-profile" class="view" hidden></main>
 
 <div id="modal" class="overlay" hidden><div class="sheet" id="sheet"></div></div>
 <div id="auth" class="overlay solid" hidden></div>
-<div id="toast" class="toast" hidden></div>
+<div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
