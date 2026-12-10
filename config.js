@@ -5,6 +5,6 @@ window.CONFIG = {
 
   // Supabase -> Project Settings -> API. Leave both empty to run in
   // "this browser only" mode (no sharing between your phones).
-  SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_URL: "https://lhztpupsvilbewiodinx.supabase.co",
+  SUPABASE_ANON_KEY: "sb_publishable_6avEfAl2bAJG8HXGcQaR6g_2SugShsH",
 };
