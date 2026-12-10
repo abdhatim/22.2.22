@@ -1,0 +1,59 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>22.2.22</title>
+<meta name="theme-color" content="#14171c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="22.2.22">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<header class="top">
+  <div class="brand">🎬 <span>22.2.22</span></div>
+  <div class="searchbox">
+    <input id="q" type="search" placeholder="Search any movie to add it…" autocomplete="off">
+    <div id="results" class="results" hidden></div>
+  </div>
+  <div class="top-actions">
+    <button id="btn-import" class="ghost" title="Paste a list of titles">Import list</button>
+    <button id="btn-out" class="ghost" hidden>Sign out</button>
+  </div>
+</header>
+
+<div id="banner" class="banner" hidden></div>
+
+<nav class="bar">
+  <div class="tabs">
+    <button class="tab" data-tab="watched">Watched <b id="n-watched">0</b></button>
+    <button class="tab" data-tab="watchlist">Watchlist <b id="n-watchlist">0</b></button>
+  </div>
+  <div class="tools">
+    <input id="filter" type="search" placeholder="Filter…">
+    <select id="sort">
+      <option value="recent">Recently added</option>
+      <option value="watched">Watched date</option>
+      <option value="rating">Our rating</option>
+      <option value="title">Title</option>
+      <option value="year">Year</option>
+    </select>
+  </div>
+</nav>
+
+<main id="grid" class="grid"></main>
+<p id="empty" class="empty" hidden></p>
+
+<div id="modal" class="overlay" hidden><div class="sheet" id="sheet"></div></div>
+<div id="auth" class="overlay solid" hidden></div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+<script src="config.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
