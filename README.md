@@ -20,7 +20,9 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
    app still catches up every minute.
 3. Authentication → Providers → Email → turn **off** "Confirm email" (easier for two people).
 4. Project Settings → API → copy **Project URL** and the **anon public** key into `config.js`.
-5. Open the site, create **two accounts** (one each). Then Authentication → Sign In / Providers →
+5. Authentication → URL Configuration → set **Site URL** to your site's address
+   (`https://abdhatim.github.io/22.2.22/`). The "Forgot password?" email links back there.
+6. Open the site, create **two accounts** (one each). Then Authentication → Sign In / Providers →
    turn **off** "Allow new users to sign up" so nobody else can join.
 
 ## 3. Put it online (GitHub Pages)

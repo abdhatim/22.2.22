@@ -257,13 +257,18 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .section-h{display:flex;align-items:center;gap:16px;margin:44px 0 20px;color:var(--ink-soft);font-size:12px;}
 .section-h::after{content:"";flex:1;height:1px;background:var(--rule);}
 .reviews{display:grid;grid-template-columns:repeat(auto-fit,minmax(260px,1fr));gap:20px;align-items:start;}
+/* two finished reviews side by side line up, top and bottom */
+.reviews:not(:has(.editing)){align-items:stretch;}
+.reviews:not(:has(.editing)) .review{display:flex;flex-direction:column;}
+.reviews:not(:has(.editing)) .review > p{margin-bottom:14px;}
+.reviews:not(:has(.editing)) .review footer{margin-top:auto;}
 .review{background:var(--paper-raised);padding:20px 22px 18px;border-radius:2px;filter:drop-shadow(0 0 .6px var(--edge)) drop-shadow(0 8px 12px var(--shade-soft));}
 .review header{display:flex;align-items:center;gap:12px;margin-bottom:12px;}
 .review .seal{width:34px;height:34px;font-size:15px;}
 .review .who{font-weight:600;font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
 .review p{margin:0;font-size:16.5px;line-height:1.6;white-space:pre-wrap;}
 .review .none{color:var(--ink-soft);}
-.review footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;color:var(--ink-soft);font-size:11px;}
+.review footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;min-height:26px;color:var(--ink-soft);font-size:11px;}
 .review footer .text-btn{color:var(--accent);font-size:11px;}
 .review.placeholder{background:none;filter:none;border:1px dashed var(--rule);color:var(--ink-soft);}
 .review.placeholder p{font-size:15.5px;}
@@ -271,7 +276,7 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .rate{display:flex;align-items:center;gap:14px;margin-bottom:12px;}
 .rate-in{font-size:30px;letter-spacing:3px;cursor:pointer;user-select:none;-webkit-user-select:none;touch-action:manipulation;padding:0;border:0;background:none;}
 .rate-in .stars{font-size:30px;letter-spacing:4px;}
-.rate .val{color:var(--ink-soft);font-size:11px;}
+.rate .val{color:var(--ink-soft);font-size:11px;white-space:nowrap;}
 .review textarea{width:100%;min-height:110px;resize:none;overflow:hidden;border:1px solid var(--rule);border-radius:2px;background:var(--paper);color:var(--ink);
   font-family:var(--text);font-size:16.5px;line-height:1.55;padding:10px 12px;outline:none;}
 .review textarea:focus{border-color:var(--accent);}
@@ -402,6 +407,11 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .auth .face-bottom{padding:26px 28px 26px;}
 .auth .f{margin-bottom:16px;}
 .auth .msg{color:var(--danger);font-size:15px;min-height:22px;margin:0 0 10px;}
+.auth .msg.ok{color:var(--ink-soft);}
+.auth .face-top .auth-logo{display:block;width:76px;height:76px;aspect-ratio:1;object-fit:contain;background:none;margin:-6px auto 18px;border-radius:18px;box-shadow:0 0 0 1px var(--rule),0 6px 14px var(--shade-soft);}
+.forgot-row{display:flex;justify-content:flex-end;margin:-6px 0 8px;}
+.forgot-row .text-btn{color:var(--ink-soft);font-size:11px;}
+.forgot-row .text-btn:hover{color:var(--accent);}
 .auth .primary{width:100%;}
 .auth .sw{margin-top:16px;text-align:center;color:var(--ink-soft);font-size:15px;}
 .auth .sw button{background:none;border:0;padding:0;color:var(--accent);border-bottom:1px solid currentColor;}
@@ -514,7 +524,8 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
   .sections a.on i{background:var(--accent);}
   body{padding-bottom:calc(66px + env(safe-area-inset-bottom));}
   .toast{bottom:calc(78px + env(safe-area-inset-bottom));}
-  .results{max-height:min(70vh,calc(100dvh - 250px));}
+  /* results reach down to the tab bar, with no strip of the list showing in between */
+  .results{max-height:calc(100dvh - 212px - env(safe-area-inset-bottom));}
   .notes{grid-template-columns:minmax(0,1fr);gap:22px;padding-top:22px;}
   .note-card{min-height:0;}
   .note-page{padding:42px 18px 28px 44px;}
@@ -551,6 +562,8 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 
 /* small phones (iPhone SE, 320-375px) */
 @media (max-width:374px){
+  .rate-in .stars{font-size:26px;letter-spacing:2px;}
+  .rate{gap:10px;}
   .brand .num{font-size:27px;}
   .actions{gap:12px;}
   .tabs{gap:18px;}
