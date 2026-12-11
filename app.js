@@ -190,7 +190,7 @@ const DETAILS = {
     const subjects = bookGenres([...(w.subjects || []), ...(doc.subject || [])]);
     return {
       id, title: w.title || doc.title || 'Untitled', year: String(doc.first_publish_year || ''),
-      authors: (doc.author_name || []).slice(0, 3), cover: (w.covers || []).find(c => c > 0) || doc.cover_i || null,
+      authors: [...new Set(doc.author_name || [])].slice(0, 3), cover: (w.covers || []).find(c => c > 0) || doc.cover_i || null,
       pages: doc.number_of_pages_median || null, genres: subjects, overview: desc,
     };
   },
@@ -911,7 +911,8 @@ async function freshen(it) {
   try {
     const details = await DETAILS.show(it.id);
     const cur = state.items.show.get(it.id); if (!cur) return;
-    const next = { ...cur, details };
+    /* keep the title we saved: it may be the one we wrote ourselves, like an Arabic original */
+    const next = { ...cur, details: { ...details, title: cur.details.title || details.title } };
     await state.store.upsert('shows', toRow('show', next), ['tmdb_id']);
     state.items.show.set(it.id, next);
     if (state.route.v === 'item' && state.route.id === it.id && !state.dirty) renderItem();
