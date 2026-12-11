@@ -456,8 +456,9 @@ function renderProfile() {
   const pending = u && u.new_email ? `Waiting for you to confirm ${u.new_email}. Check that inbox for the link.` : '';
   const pref = modePref();
 
-  el.innerHTML = `${BACK}
+  el.innerHTML = `
     <div class="profile">
+      ${BACK}
       <div class="member">
         <div class="l"><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span></div>
         <div class="r">
