@@ -42,3 +42,14 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
   Shows you are watching refresh their seasons every few days, so new episodes appear.
 - Free Supabase projects pause after a week of no use; opening the dashboard and clicking
   "Restore" brings it back with your data.
+
+## Her drawings
+
+The lime and the clementine live in `art/`. Her originals are in `art/source/`.
+
+To add a new outfit, for example the beret for Films:
+
+1. Save her drawing as `art/source/couple-beret.jpg`. Use a plain light background, with both of them side by side, as in the others.
+2. Run `python3 art/source/cut.py art/source/couple-beret.jpg beret`. This needs Pillow and numpy. It makes `art/couple-beret.webp`, plus a night copy with light arms for the Evening show theme.
+3. In `app.js`, set the section to it in `STAGE`, for example `film: 'beret'`. Then add one line to `style.css` next to the glasses one:
+   `[data-art="beret"] .couple,.couple[data-art="beret"]{--day:url(art/couple-beret.webp);--night:url(art/couple-beret-night.webp);}`

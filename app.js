@@ -528,10 +528,11 @@ function apply(T) {
   state.people = new Map();
   const seen = (id, t) => { const p = state.people.get(id); if (p && t && t > (p.seen || '')) p.seen = t; };
   for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) if (r.user_name && !state.people.has(r.user_id)) state.people.set(r.user_id, { name: r.user_name });
-  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', seen: p.updated_at || '' });
+  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', seen: p.updated_at || '', pronoun: p.pronoun || null });
   for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) seen(r.user_id, r.updated_at);
   for (const n of state.notes.values()) seen(n.updated_by, n.updated_at);
-  state.people.set(state.me.id, { name: state.me.name });
+  state.people.set(state.me.id, { ...(state.people.get(state.me.id) || {}), name: state.me.name });
+  updateSeal();
   computeTickets();
   paint();
 }
@@ -569,6 +570,9 @@ function route() {
   state.route = r;
   if (r.kind) state.section = r.kind; else if (r.v === 'notes' || r.v === 'note') state.section = 'notes';
   chrome();
+  const stage = $('#stage');
+  stage.dataset.art = STAGE[state.section] || 'plain';
+  stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes'));
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
@@ -701,7 +705,7 @@ function ticketCard(it, i) {
       <div class="stub-row label"><span>${ticketLabel(it)}</span>${stubRight(it)}</div>
       <h3 class="title">${bdi(d.title)}</h3>
       <div class="meta">${metaHtml(it)}</div>
-      ${marks.length ? `<div class="mini-marks">${marks.map(m => `<span class="mm" title="${esc(m.name)}: ${m.p}%"><b>${esc(initial(m.name))}</b><i><s style="width:${m.p}%"></s></i></span>`).join('')}</div>` : ''}
+      ${marks.length ? `<div class="mini-marks">${marks.map(m => `<span class="mm" title="${esc(m.name)}: ${m.p}%"><b>${faceOf(m.uid) ? faceImg(faceOf(m.uid)) : esc(initial(m.name))}</b><i><s style="width:${m.p}%"></s></i></span>`).join('')}</div>` : ''}
     </div></a>`;
 }
 
@@ -818,13 +822,13 @@ function marksSection(it) {
     const line = r.page == null && !r.finished ? `${nm} hasn't started`
       : r.finished ? `${nm} finished ✓`
       : `${nm} is on page ${r.page}` + (pages ? ` of ${pages}` : '');
-    return `<div class="mark"><span class="seal" aria-hidden="true">${esc(initial(raw))}</span><div class="mk"><div class="mk-line"><span>${line}</span></div>${bar(pct(it, r))}</div></div>`;
+    return `<div class="mark">${sealHtml(r.user_id, raw)}<div class="mk"><div class="mk-line"><span>${line}</span></div>${bar(pct(it, r))}</div></div>`;
   }).join('');
   const meLine = mine.finished ? '<span>Finished ✓</span>'
     : `<label for="b-page">I'm on page</label><input id="b-page" type="number" inputmode="numeric" min="0"${pages ? ` max="${pages}"` : ''} value="${mine.page ?? ''}" placeholder="0">${pages ? `<span>of ${pages}</span>` : ''}`;
   return `<div class="section-h label">Where we are</div>
     <div class="marks">
-      <div class="mark me"><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span>
+      <div class="mark me">${sealHtml(state.me.id, state.me.name)}
         <div class="mk"><div class="mk-line">${meLine}</div>${bar(pct(it, mine))}</div>
         <button type="button" class="text-btn label" id="b-done">${mine.finished ? 'Not yet' : 'Finished'}</button></div>
       ${other}
@@ -923,7 +927,7 @@ function reviewCard(it, r, isMine) {
   const name = isMine ? state.me.name : (r.user_name || 'Them');
   const none = 'Stars only.';
   return `<article class="review">
-    <header><span class="seal" aria-hidden="true">${esc(initial(name))}</span><span class="who">${bdi(name)}</span>${r.stars != null ? starsEl(r.stars) : ''}</header>
+    <header>${sealHtml(isMine ? state.me.id : r.user_id, name)}<span class="who">${bdi(name)}</span>${r.stars != null ? starsEl(r.stars) : ''}</header>
     ${r.review ? `<p dir="auto">${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
     <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<span class="r-acts"><button class="text-btn label" id="r-edit">Edit</button><button class="text-btn label danger" id="r-del">Delete</button></span>' : ''}</footer>
   </article>`;
@@ -936,7 +940,7 @@ function editorCard(it, mine) {
   const has = mine && hasWords(mine), draft = getDraft(it);
   const text = draft ? draft.review || '' : (mine && mine.review) || '';
   return `<article class="review editing" id="my-review">
-    <header><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span><span class="who">${bdi(state.me.name)}</span>${draft ? '<span class="label draft-tag">Draft</span>' : ''}</header>
+    <header>${sealHtml(state.me.id, state.me.name)}<span class="who">${bdi(state.me.name)}</span>${draft ? '<span class="label draft-tag">Draft</span>' : ''}</header>
     <div class="rate">
       <button type="button" class="rate-in" id="r-stars" role="slider" aria-label="Your rating, in half stars" aria-valuemin="0" aria-valuemax="5"></button>
       <span class="val label" id="r-val"></span>
@@ -1364,8 +1368,9 @@ function renderProfile() {
   el.innerHTML = `
     <div class="profile">
       ${back()}
+      <div class="couple" data-art="plain" role="img" aria-label="A lime and a clementine holding hands"></div>
       <div class="member">
-        <div class="l"><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span></div>
+        <div class="l">${sealHtml(state.me.id, state.me.name)}</div>
         <div class="r">
           <div class="label">Admit two · Member</div>
           <h1 class="name">${esc(state.me.name)}</h1>
@@ -1373,6 +1378,14 @@ function renderProfile() {
           <div class="stats label"><span><b>${count('film', ['watched'])}</b>Films</span><span><b>${count('show', ['watching', 'watched'])}</b>Shows</span><span><b>${count('book', ['reading', 'read'])}</b>Books</span></div>
         </div>
       </div>
+
+      ${cloud && !state.missing.has('profiles') ? `
+      <section class="form-section">
+        <div class="section-h label">You are</div>
+        <div class="faces" role="group" aria-label="You are">
+          ${['lime', 'clementine'].map(f => `<button type="button" data-face="${f}" aria-pressed="${faceOf(state.me.id) === f}" class="${faceOf(state.me.id) === f ? 'on' : ''}">${faceImg(f)}<span class="label">${FACE_NAME[f]}</span></button>`).join('')}
+        </div>
+      </section>` : ''}
 
       <section class="form-section">
         <div class="section-h label">Appearance</div>
@@ -1403,6 +1416,16 @@ function renderProfile() {
   $('#pf-name').value = state.me.name;
   if (cloud) $('#pf-email').value = u.email || '';
 
+  $$('[data-face]', el).forEach(b => b.onclick = async () => {
+    const pronoun = b.dataset.face === 'lime' ? 'he' : 'she';
+    const me = state.people.get(state.me.id) || {};
+    if (me.pronoun === pronoun) return;
+    const was = me.pronoun || null;
+    state.people.set(state.me.id, { ...me, name: state.me.name, pronoun });
+    updateSeal(); renderProfile();
+    try { await state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, pronoun, updated_at: nowISO() }, ['user_id']); }
+    catch (e) { state.people.set(state.me.id, { ...me, pronoun: was }); updateSeal(); renderProfile(); toast('Could not save: ' + why(e)); }
+  });
   $$('[data-mode]', el).forEach(b => b.onclick = () => {
     localSet(MODE_KEY, b.dataset.mode); applyMode();
     $$('[data-mode]', el).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
@@ -1460,7 +1483,26 @@ function renderProfile() {
     dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
-function updateSeal() { $('#btn-me').textContent = initial(state.me && state.me.name); }
+/* ---------- our faces: she drew us, a lime (him) and a clementine (her) ---------- */
+const FACE = { he: 'lime', she: 'clementine' };
+const FACE_NAME = { lime: 'The lime', clementine: 'The clementine' };
+/* whoever hasn't picked yet is the one the other didn't pick */
+function faceOf(uid) {
+  if (!isCloud()) return null;
+  const own = (state.people.get(uid) || {}).pronoun;
+  if (own) return FACE[own];
+  const taken = new Set([...state.people.entries()].filter(([id, p]) => id !== uid && p.pronoun).map(([, p]) => p.pronoun));
+  return taken.size === 1 ? FACE[taken.has('he') ? 'she' : 'he'] : null;
+}
+const faceImg = f => `<img src="art/${f}.webp" alt="" draggable="false">`;
+const sealHtml = (uid, name) => { const f = faceOf(uid); return `<span class="seal${f ? ' face' : ''}" aria-hidden="true">${f ? faceImg(f) : esc(initial(name))}</span>`; };
+/* each section's pair of them, standing on the perforation */
+const STAGE = { film: 'plain', show: 'plain', book: 'glasses', notes: 'plain' };
+function updateSeal() {
+  const b = $('#btn-me'), f = state.me && faceOf(state.me.id);
+  b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
+  b.classList.toggle('face', !!f);
+}
 
 /* ---------- bulk import from the Notes app ---------- */
 function openImport(kind) {
@@ -1566,7 +1608,7 @@ function showAuth() {
       /* what you typed stays put; only a wrong password is cleared so you can try again */
       const keep = { email: $('#a-email') ? $('#a-email').value : '', name: $('#a-name') ? $('#a-name').value : '', pass: $('#a-pass') && !/^Wrong email/.test(msg) ? $('#a-pass').value : '' };
       box.innerHTML = `<form class="auth" novalidate>
-        <div class="face-top"><img class="auth-logo" src="icon.png?v=4" alt="" width="76" height="76"><span class="label admit">Admit two</span><span class="num">22.2.22</span>
+        <div class="face-top"><div class="couple" data-art="plain" role="img" aria-label="A lime and a clementine holding hands"></div><span class="label admit">Admit two</span><span class="num">22.2.22</span>
           <span class="sub">${signup ? 'Make your ticket. One account each.' : 'Our diary of films, shows and books.'}</span></div>
         <div class="face-bottom">
           ${signup ? '<label class="f" for="a-name"><span class="label">Your name</span><input id="a-name" autocomplete="nickname" maxlength="40" placeholder="Shown on your reviews"></label>' : ''}
