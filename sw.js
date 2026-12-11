@@ -6,7 +6,7 @@ const SHELL = '2222-shell-v1', ART = '2222-art-v1', LIBS = '2222-libs-v1';
 
 self.addEventListener('install', e => {
   self.skipWaiting();
-  e.waitUntil(caches.open(SHELL).then(c => c.addAll(['./', './index.html', './style.css', './app.js', './config.js', './icon.png', './manifest.webmanifest'])).catch(() => {}));
+  e.waitUntil(caches.open(SHELL).then(c => c.addAll(['./', './index.html', './style.css', './app.js', './config.js', './icon.png', './icon.svg', './manifest.webmanifest'])).catch(() => {}));
 });
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => ![SHELL, ART, LIBS].includes(k)).map(k => caches.delete(k)))).then(() => self.clients.claim()));
