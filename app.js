@@ -230,8 +230,64 @@ const localStore = {
   },
 };
 
+/* ---------- changes waiting for a connection ---------- */
+const OUTBOX = '2222.outbox';
+const netErr = e => navigator.onLine === false || (!(e && e.code) && /fetch|network|load failed|timed? ?out/i.test(String((e && e.message) || e || '')));
+const outbox = {
+  all() { try { return JSON.parse(localGet(OUTBOX)) || []; } catch (e) { return []; } },
+  mine() { return state.me ? this.all().filter(w => w.uid === state.me.id) : []; },
+  save(q) { if (q.length) localSet(OUTBOX, JSON.stringify(q)); else try { localStorage.removeItem(OUTBOX); } catch (e) { /* storage blocked */ } },
+  push(w) { this.save([...this.all(), w]); },
+  /* drops the oldest of ours: the one just sent */
+  shift() { const q = this.all(), i = q.findIndex(w => w.uid === state.me.id); if (i >= 0) { q.splice(i, 1); this.save(q); } },
+};
+let flushing = null;
+function flushOutbox() {
+  if (!isCloud() || !outbox.mine().length) return Promise.resolve();
+  if (!flushing) flushing = (async () => {
+    let refused = 0, sent = 0;
+    for (let w; (w = outbox.mine()[0]);) {
+      try { await cloudStore.run(w); sent++; }
+      catch (e) { if (netErr(e)) throw e; refused++; }
+      outbox.shift();
+    }
+    const banner = $('#banner'), wasOff = banner.dataset.kind === 'offline';
+    if (wasOff) { banner.hidden = true; delete banner.dataset.kind; }
+    if (refused) toast(refused === 1 ? 'One change made offline could not be saved.' : `${refused} changes made offline could not be saved.`);
+    else if (sent && wasOff) toast('Kollo et7afaz ✓');
+  })().finally(() => { flushing = null; });
+  return flushing;
+}
+/* what we show includes what is still waiting to go out */
+function overlay(T) {
+  const q = outbox.mine(); if (!q.length) return T;
+  const out = { ...T };
+  for (const w of q) {
+    const rows = out[w.table]; if (!rows) continue;
+    if (w.op === 'upsert') {
+      const i = rows.findIndex(x => w.keys.every(k => x[k] === w.row[k]));
+      out[w.table] = i < 0 ? [...rows, { ...w.row }] : rows.map((x, j) => j === i ? { ...x, ...w.row } : x);
+    } else {
+      const hit = x => Object.entries(w.match).every(([k, v]) => x[k] === v);
+      out[w.table] = rows.filter(x => !hit(x));
+      const c = CASCADE[w.table];
+      if (c && out[c[0]]) out[c[0]] = out[c[0]].filter(x => x[c[1]] !== w.match[c[1]]);
+    }
+  }
+  return out;
+}
+
 /* ---------- storage: Supabase (shared) ---------- */
 let sb = null;
+/* the other phone's changes arrive the moment they happen (needs supabase-v3.sql); the minute-by-minute check stays as a fallback */
+let liveT = null, live = null;
+function listen() {
+  if (live || !sb || !sb.channel) return;
+  live = sb.channel('everything').on('postgres_changes', { event: '*', schema: 'public' }, () => {
+    clearTimeout(liveT);
+    liveT = setTimeout(() => { if ($('#modal').hidden) refresh().catch(offline); }, 350);
+  }).subscribe();
+}
 const cloudStore = {
   kind: 'cloud',
   async init() {
@@ -251,13 +307,24 @@ const cloudStore = {
     if (error) throw error;
     return data;
   },
-  async upsert(table, row, keys) {
-    const { error } = await sb.from(table).upsert(row, { onConflict: keys.join(',') });
+  upsert(table, row, keys) { return this.send({ op: 'upsert', table, row, keys }); },
+  remove(table, match) { return this.send({ op: 'remove', table, match }); },
+  async run(w) {
+    const q = w.op === 'upsert' ? sb.from(w.table).upsert(w.row, { onConflict: w.keys.join(',') }) : sb.from(w.table).delete().match(w.match);
+    const { error } = await q;
     if (error) throw error;
   },
-  async remove(table, match) {
-    const { error } = await sb.from(table).delete().match(match);
-    if (error) throw error;
+  /* with no connection a change is kept on this phone and goes out, in order, once we are back */
+  async send(w) {
+    w = { ...w, uid: state.me.id };
+    if (outbox.mine().length) {
+      outbox.push(w);
+      if ($('#banner').dataset.kind === 'offline') offline();
+      flushOutbox().catch(offline);
+      return;
+    }
+    try { await this.run(w); }
+    catch (e) { if (!netErr(e)) throw e; outbox.push(w); offline(); }
   },
   async updateName(name) {
     const { data, error } = await sb.auth.updateUser({ data: { name } });
@@ -390,11 +457,12 @@ function refresh() {
   return refreshing;
 }
 async function load() {
+  await flushOutbox();
   const got = await Promise.all(TABLES.map(t => state.store.select(t).then(rows => [t, rows || []], err => {
     if (t === 'movies' || t === 'reviews' || !isMissing(err)) throw err;
     return [t, null];
   })));
-  const T = Object.fromEntries(got);
+  const T = overlay(Object.fromEntries(got));
   const banner = $('#banner');
   if (banner.dataset.kind === 'offline') { banner.hidden = true; delete banner.dataset.kind; }
   const sig = JSON.stringify(T);
@@ -428,7 +496,7 @@ function apply(T) {
   paint();
 }
 /* fresh data never yanks a field out from under you: pages you are typing on wait */
-const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('main')); };
+const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.type !== 'checkbox' && a.closest('main')); };
 function paint() {
   const r = state.route; if (!r) return;
   if (r.v === 'list') render();
@@ -885,7 +953,8 @@ function wireEditor(it, mine) {
 }
 async function deleteReview(it) {
   const mine = myRev(it); if (!mine) return;
-  const before = { stars: mine.stars, review: mine.review };
+  /* Undo puts it back exactly as it was, date included */
+  const before = { stars: mine.stars, review: mine.review, updated_at: mine.updated_at };
   try {
     await saveRev(it.kind, it.id, { stars: null, review: null });
     state.editing = false; state.dirty = false;
@@ -899,7 +968,7 @@ async function deleteReview(it) {
 async function saveRev(kind, id, patch) {
   const K = KINDS[kind];
   const prev = state.revs[kind].find(r => r.id === id && r.user_id === state.me.id) || {};
-  const rev = { stars: null, review: null, page: null, finished: false, ...prev, ...patch, id, user_id: state.me.id, user_name: state.me.name, updated_at: nowISO() };
+  const rev = { stars: null, review: null, page: null, finished: false, ...prev, ...patch, id, user_id: state.me.id, user_name: state.me.name, updated_at: patch.updated_at || nowISO() };
   const empty = !hasWords(rev) && (kind !== 'book' || (rev.page == null && !rev.finished));
   if (empty) await state.store.remove(K.rtable, { [K.key]: keyVal(kind, id), user_id: state.me.id });
   else await state.store.upsert(K.rtable, revTo(kind, rev), [K.key, 'user_id']);
@@ -1027,6 +1096,25 @@ async function removeItem(it) {
 
 /* ---------- the notebook (shared notes) ---------- */
 const preview = s => String(s || '').trim().slice(0, 280);
+/* a page can end in a checklist. It is kept as plain lines, "[ ] milk" and "[x] eggs", so the text reads fine anywhere,
+   and typing a line like that into the page turns it into a checklist item too */
+const CHECK = /^\s*\[( |x)\]\s?(.*)$/i;
+function splitNote(body) {
+  const text = [], items = [];
+  for (const line of String(body || '').split('\n')) { const m = line.match(CHECK); if (m) items.push({ done: m[1] !== ' ', text: m[2] }); else text.push(line); }
+  return { text: items.length ? text.join('\n').replace(/\s+$/, '') : String(body || ''), items };
+}
+function joinNote(text, items) {
+  if (!items.length) return text;
+  const t = text.replace(/\s+$/, '');
+  return (t ? t + '\n\n' : '') + items.map(i => `[${i.done ? 'x' : ' '}] ${i.text}`).join('\n');
+}
+function checksPreview(items) {
+  if (!items.length) return '';
+  const done = items.filter(i => i.done).length;
+  const open = items.filter(i => !i.done).slice(0, 4);
+  return `${open.length ? `<ul class="mini-checks">${open.map(i => `<li>${esc(i.text || '…')}</li>`).join('')}</ul>` : ''}<p class="label c-count">${done} of ${items.length} done</p>`;
+}
 function editedLine(n) {
   if (!n.updated_at) return '';
   const who = n.updated_by === state.me.id ? 'you' : n.updated_by_name || 'them';
@@ -1040,11 +1128,11 @@ function renderNotes(opts = {}) {
   const list = f ? all.filter(n => (n.title + '\n' + n.body).toLowerCase().includes(f)) : all;
   el.innerHTML = `<div class="programme"><h1 class="shelf-h">Notebook<sup>${all.length}</sup></h1>
       <button type="button" class="primary" data-act="note">+ New page</button></div>
-    ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
+    ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => { const sp = splitNote(n.body); return `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
         <h3${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}</h3>
-        <p>${esc(preview(n.body))}</p>
+        ${sp.text.trim() ? `<p>${esc(preview(sp.text))}</p>` : ''}${checksPreview(sp.items)}
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
-      </a>`).join('')}</div>`
+      </a>`; }).join('')}</div>`
     : `<div class="empty">${f ? `<strong>Mafeesh 7aga keda</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>El kashkool fady</strong>Lists, plans, gift ideas, anything.'}</div>`}`;
 }
 
@@ -1055,26 +1143,81 @@ function renderNote() {
     el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}<div class="empty">${blocked('notes') ? SETUP : '<strong>Mesh mawgooda</strong>It was deleted, or the link is wrong.'}</div></div>`;
     return;
   }
+  const sp = splitNote(n.body);
   el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}
     <article class="note-page">
       <input id="n-title" class="n-title" placeholder="Title" maxlength="140" aria-label="Title" autocomplete="off">
       <textarea id="n-body" placeholder="Yalla nekteb…" aria-label="Note"></textarea>
+      <ul class="checks" id="n-checks" aria-label="Checklist"></ul>
+      <button type="button" class="text-btn label" id="n-add"></button>
     </article>
     <div class="note-foot"><span id="n-status" class="label" role="status">${esc(editedLine(n))}</span><button type="button" class="text-btn label danger" id="n-del">Delete page</button></div></div>`;
-  const t = $('#n-title'), b = $('#n-body');
-  t.value = n.title; b.value = n.body;
+  const t = $('#n-title'), b = $('#n-body'), list = $('#n-checks'), add = $('#n-add');
+  t.value = n.title; b.value = sp.text;
+  const row = it => {
+    const li = document.createElement('li');
+    li.className = 'check' + (it.done ? ' done' : '');
+    li.innerHTML = `<label class="box"><input type="checkbox" aria-label="Done"${it.done ? ' checked' : ''}><span aria-hidden="true"></span></label>
+      <input type="text" class="c-text" aria-label="Item" autocomplete="off" maxlength="300">
+      <button type="button" class="c-del" aria-label="Remove item">×</button>`;
+    $('.c-text', li).value = it.text;
+    return li;
+  };
+  sp.items.forEach(it => list.appendChild(row(it)));
+  const items = () => $$('li', list).map(li => ({ done: $('input[type="checkbox"]', li).checked, text: $('.c-text', li).value }));
+  const label = () => {
+    const on = !!list.children.length;
+    add.textContent = on ? '+ Add item' : '+ Checklist'; list.hidden = !on;
+    list.parentNode.classList.toggle('has-checks', on);
+  };
+  label();
   if (fresh === id) { fresh = null; t.focus(); }
   const grow = () => { b.style.height = 'auto'; b.style.height = b.scrollHeight + 'px'; };
   grow();
   const onInput = () => {
-    noteDraft = { id, title: t.value, body: b.value };
+    noteDraft = { id, title: t.value, body: joinNote(b.value, items()) };
     state.dirty = true;
     $('#n-status').textContent = 'Saving…';
     clearTimeout(noteT); noteT = setTimeout(flushNote, 700);
   };
   t.oninput = onInput;
   b.oninput = () => { grow(); onInput(); };
+  b.onblur = () => {
+    const typed = splitNote(b.value); if (!typed.items.length) return;
+    b.value = typed.text; grow();
+    typed.items.forEach(it => list.appendChild(row(it))); label(); onInput();
+  };
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); b.focus(); } };
+  const insert = (after, text = '') => {
+    const li = row({ done: false, text });
+    list.insertBefore(li, after ? after.nextSibling : null);
+    label(); $('.c-text', li).focus(); onInput();
+  };
+  const drop = li => {
+    const prev = li.previousElementSibling;
+    li.parentNode.removeChild(li); label(); onInput();
+    const to = prev ? $('.c-text', prev) : b;
+    to.focus(); to.setSelectionRange(to.value.length, to.value.length);
+  };
+  add.onclick = () => insert(list.lastElementChild);
+  list.oninput = e => { if (e.target.classList.contains('c-text')) onInput(); };
+  /* ticking saves at once, and does not wait for more typing */
+  list.onchange = e => {
+    if (e.target.type !== 'checkbox') return;
+    e.target.closest('li').classList.toggle('done', e.target.checked);
+    onInput(); flushNote();
+  };
+  list.onclick = e => { const x = e.target.closest('.c-del'); if (x) drop(x.closest('li')); };
+  /* Enter starts the next item (or ends the list on an empty one); Backspace on an empty item removes it */
+  list.onkeydown = e => {
+    const f = e.target; if (!f.classList.contains('c-text')) return;
+    const li = f.closest('li');
+    if (e.key === 'Enter' && !e.isComposing) {
+      e.preventDefault();
+      if (f.value.trim()) { const rest = f.value.slice(f.selectionEnd); f.value = f.value.slice(0, f.selectionStart); insert(li, rest); }
+      else { li.parentNode.removeChild(li); label(); onInput(); add.focus(); }
+    } else if (e.key === 'Backspace' && !f.value) { e.preventDefault(); drop(li); }
+  };
   $('#n-del').onclick = async () => {
     if (!(await ask('Delete this page?', 'Neither of you will see it again.', 'Delete'))) return;
     clearTimeout(noteT); noteDraft = null;
@@ -1224,7 +1367,11 @@ function renderProfile() {
     } catch (err) { say('#pf-pass-msg', err.message || String(err), true); }
     btn.disabled = false;
   };
-  $('#pf-out').onclick = async () => { dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
+  $('#pf-out').onclick = async () => {
+    const n = outbox.mine().length;
+    if (n && !(await ask('Sign out?', `${n === 1 ? 'One change' : n + ' changes'} made offline ${n === 1 ? 'has' : 'have'} not synced yet and will be lost.`, 'Sign out'))) return;
+    if (n) outbox.save(outbox.all().filter(w => w.uid !== state.me.id));
+    dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
 function updateSeal() { $('#btn-me').textContent = initial(state.me && state.me.name); }
@@ -1428,7 +1575,8 @@ async function boot() {
     if (!C.TMDB_KEY) { banner.hidden = false; banner.textContent = 'Film and show search is off: add your free TMDB key to config.js (see README).'; }
     updateSeal();
     const cached = isCloud() ? readCache() : null;
-    if (cached) { state.sig = JSON.stringify(cached.T); apply(cached.T); route(); }
+    if (isCloud()) listen();
+    if (cached) { const T = overlay(cached.T); state.sig = JSON.stringify(T); apply(T); route(); }
     else skeleton();
     await refresh();
   } catch (e) {
@@ -1441,7 +1589,9 @@ async function boot() {
 function offline() {
   const banner = $('#banner');
   banner.dataset.kind = 'offline'; banner.hidden = false;
-  banner.textContent = navigator.onLine === false ? 'Offline. Showing what was here last time; changes will not save until you are back online.' : 'Could not reach the server. Showing what was here last time.';
+  const n = outbox.mine().length;
+  const waiting = n ? ` ${n === 1 ? 'One change is' : n + ' changes are'} saved on this phone and will sync when you are back.` : ' Anything you change is kept on this phone and syncs when you are back.';
+  banner.textContent = (navigator.onLine === false ? 'Offline.' : 'Could not reach the server.') + waiting;
 }
 boot();
 })();

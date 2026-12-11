@@ -16,6 +16,8 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
 2. SQL Editor → New query → paste everything from `supabase-setup.sql` → Run.
    Then do the same with `supabase-v2.sql` (shows, books, notes). It only adds tables, so it is
    safe to run on a project that already has films in it.
+   Then `supabase-v3.sql` (live sync: the other phone's changes show up at once). Without it the
+   app still catches up every minute.
 3. Authentication → Providers → Email → turn **off** "Confirm email" (easier for two people).
 4. Project Settings → API → copy **Project URL** and the **anon public** key into `config.js`.
 5. Open the site, create **two accounts** (one each). Then Authentication → Sign In / Providers →
