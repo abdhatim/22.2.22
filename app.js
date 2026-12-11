@@ -28,7 +28,7 @@ const KINDS = {
     name: 'Films', search: 'hanetfarag 3ala eh?', one: 'film', many: 'films', what: 'films',
     doneOn: 'Watched on', sortDone: 'Date seen', example: 'Crash (2004)', sample: 'Interstellar&#10;Parasite (2019)&#10;The Notebook',
     empty: {
-      watched: ['Lessa ma etfaragnash 3ala 7aga', 'Our first ticket goes here.'],
+      watched: ['Lesa ma etfaragnash 3ala 7aga', 'Our first ticket goes here.'],
       watchlist: ['Nothing saved for later', 'For our next movie night.'],
     },
   },
@@ -39,7 +39,7 @@ const KINDS = {
     name: 'Shows', search: 'hanetfarag 3ala mosalsal eh?', one: 'show', many: 'shows', what: 'shows',
     doneOn: 'Finished on', sortDone: 'Date finished', example: 'The Office (2005)', sample: 'Breaking Bad&#10;The Office (2005)&#10;Fleabag',
     empty: {
-      watching: ['Between shows', 'Whatever we start next lives here.'],
+      watching: ['Mafeesh mosalsal dlwa2ty', 'Whatever we start next lives here.'],
       watched: ['No finished shows yet', 'The ones we see through to the end.'],
       watchlist: ['Nothing saved for later', 'Shows we want to start one day.'],
     },
@@ -51,7 +51,7 @@ const KINDS = {
     name: 'Books', search: 'hane2ra eh?', one: 'book', many: 'books', what: 'books',
     doneOn: 'Finished on', sortDone: 'Date finished', example: 'Normal People (2018)', sample: 'Normal People&#10;The Secret History (1992)&#10;Palace Walk',
     empty: {
-      reading: ['Between books', 'Whatever we pick up next lives here.'],
+      reading: ['Ma7adesh bye2ra 7aga', 'Whatever we pick up next lives here.'],
       read: ['No finished books yet', 'Once we have both finished one, it moves here.'],
       toread: ['The shelf is empty', 'Books we want to get to.'],
     },
@@ -71,9 +71,11 @@ const state = {
 };
 
 /* ---------- the other one of you ---------- */
+/* the other person: whoever else has a name, most recently active first */
 function partner() {
-  for (const [id, p] of state.people) if (id !== state.me.id && p.name) return { id, ...p };
-  return null;
+  let best = null;
+  for (const [id, p] of state.people) if (id !== state.me.id && p.name && (!best || (p.seen || '') > (best.seen || ''))) best = { id, ...p };
+  return best;
 }
 
 /* ---------- appearance ---------- */
@@ -354,8 +356,11 @@ async function refresh() {
   state.notes = new Map((T.notes || []).map(n => [n.id, { ...n, title: n.title || '', body: n.body || '' }]));
 
   state.people = new Map();
+  const seen = (id, t) => { const p = state.people.get(id); if (p && t && t > (p.seen || '')) p.seen = t; };
   for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) if (r.user_name && !state.people.has(r.user_id)) state.people.set(r.user_id, { name: r.user_name });
-  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '' });
+  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', seen: p.updated_at || '' });
+  for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) seen(r.user_id, r.updated_at);
+  for (const n of state.notes.values()) seen(n.updated_by, n.updated_at);
   const mineP = (T.profiles || []).find(p => p.user_id === state.me.id);
   state.people.set(state.me.id, { name: state.me.name });
   if (isCloud() && !state.missing.has('profiles') && (!mineP || mineP.name !== state.me.name)) {
@@ -463,7 +468,7 @@ function render(opts = {}) {
   if (blocked(K.table)) { empty.innerHTML = SETUP; return; }
   const [title, line] = K.empty[state.tab[kind]];
   empty.innerHTML = f
-    ? `<strong>No matches</strong>Nothing in this list matches “${esc(state.filter.trim())}”.`
+    ? `<strong>Mafeesh 7aga keda</strong>Nothing in this list matches “${esc(state.filter.trim())}”.`
     : `<strong>${esc(title)}</strong>${esc(line)}`;
 }
 
@@ -474,11 +479,11 @@ function metaLine(it) {
   return [d.year, (d.director || [])[0]].filter(Boolean).join(' · ');
 }
 function stubRight(it) {
-  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Not yet</span>';
+  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Lesa</span>';
   if (it.kind === 'show' && it.status === 'watching') return `<span class="waiting">${it.season != null ? `S${it.season} · E${it.episode}` : 'Not started'}</span>`;
   if (it.kind === 'book' && it.status === 'reading') { const p = pct(it, myRev(it)); return p != null ? `<span class="waiting">${p}%</span>` : '<span></span>'; }
   const avg = avgFor(it.kind, it.id);
-  return avg != null ? starsEl(avg) : '<span>No stars</span>';
+  return avg != null ? starsEl(avg) : '<span class="stars unrated" style="--v:0%" role="img" aria-label="Lesa mafeesh rating" title="Lesa mafeesh rating">★★★★★</span>';
 }
 function bookmarks(it) {
   const out = [];
@@ -517,7 +522,7 @@ async function addItem(kind, id, status, doc) {
     computeTickets();
     followTab(kind, status);
     if (state.route.v !== 'list' || state.section !== kind) location.hash = K.list; else render();
-    toast(`Added ${details.title}`);
+    toast(`${details.title} 3andena dlwa2ty`);
   } catch (e) { toast('Could not add: ' + (e.message || e)); }
 }
 
@@ -540,7 +545,7 @@ function onSearch() {
       const rs = (await SEARCH[kind](q)).slice(0, 8);
       if (seq !== searchSeq) return;
       lastResults = new Map(rs.map(r => [r.id, r]));
-      if (!rs.length) { box.innerHTML = '<div class="res-note">Couldn’t find that one. Maybe a different spelling, or the year?</div>'; return; }
+      if (!rs.length) { box.innerHTML = '<div class="res-note">Mala2nash 7aga. Maybe the year?</div>'; return; }
       box.innerHTML = rs.map(r => {
         const img = r.thumb ? `<img alt="" src="${esc(r.thumb)}">` : '<div class="ph"></div>';
         const acts = state.items[kind].has(r.id)
@@ -587,15 +592,16 @@ function progressRow(it) {
 function marksSection(it) {
   const mine = myRev(it) || {}, pages = it.details.pages, p = isCloud() ? partner() : null;
   const bar = v => `<div class="bar" aria-hidden="true"><i style="width:${v ?? 0}%"></i></div>`;
-  const theirs = p ? revsFor('book', it.id).find(r => r.user_id === p.id) : null;
-  let other = '';
-  if (p) {
-    const nm = esc(p.name);
-    const line = !theirs || (theirs.page == null && !theirs.finished) ? `${nm} hasn't started`
-      : theirs.finished ? `${nm} finished ✓`
-      : `${nm} is on page ${theirs.page}` + (pages ? ` of ${pages}` : '');
-    other = `<div class="mark"><span class="seal" aria-hidden="true">${esc(initial(p.name))}</span><div class="mk"><div class="mk-line">${line}</div>${bar(pct(it, theirs))}</div></div>`;
-  }
+  /* everyone else with a bookmark, and the other one of you even before they start */
+  const theirs = isCloud() ? revsFor('book', it.id).filter(r => r.user_id !== state.me.id && (r.page != null || r.finished)) : [];
+  if (p && !theirs.some(r => r.user_id === p.id)) theirs.push({ user_id: p.id, user_name: p.name, page: null, finished: false });
+  const other = theirs.map(r => {
+    const raw = (state.people.get(r.user_id) || {}).name || r.user_name || 'Them', nm = esc(raw);
+    const line = r.page == null && !r.finished ? `${nm} hasn't started`
+      : r.finished ? `${nm} finished ✓`
+      : `${nm} is on page ${r.page}` + (pages ? ` of ${pages}` : '');
+    return `<div class="mark"><span class="seal" aria-hidden="true">${esc(initial(raw))}</span><div class="mk"><div class="mk-line">${line}</div>${bar(pct(it, r))}</div></div>`;
+  }).join('');
   const meLine = mine.finished ? '<span>Finished ✓</span>'
     : `<label for="b-page">I'm on page</label><input id="b-page" type="number" inputmode="numeric" min="0"${pages ? ` max="${pages}"` : ''} value="${mine.page ?? ''}" placeholder="0">${pages ? `<span>of ${pages}</span>` : ''}`;
   return `<div class="section-h label">Where we are</div>
@@ -618,7 +624,7 @@ function renderItem() {
   const genres = [...(d.genres || []).map(g => `<span>${esc(g)}</span>`), d.tmdb_rating ? `<span>TMDB ${esc(d.tmdb_rating)}</span>` : ''].join('');
   const p = isCloud() ? partner() : null;
   const waiting = !isCloud() || others.length ? ''
-    : `<article class="review placeholder"><p>${p ? `Waiting for ${esc(p.name)}'s review` : 'No other review yet.'}</p></article>`;
+    : `<article class="review placeholder"><p>${p ? `Mestanyeen ra2y ${esc(p.name)}…` : 'No other review yet.'}</p></article>`;
 
   el.innerHTML = `${back()}
     <div class="film ${kind}">
@@ -712,7 +718,7 @@ function wireEditor(it, mine) {
     box.innerHTML = starsEl(stars);
     box.setAttribute('aria-valuenow', stars ?? 0);
     box.setAttribute('aria-valuetext', stars == null ? 'Not rated' : fmtStars(stars) + ' stars');
-    $('#r-val').textContent = stars == null ? 'How many stars?' : fmtStars(stars) + ' / 5';
+    $('#r-val').textContent = stars == null ? 'Kam negma?' : fmtStars(stars) + ' / 5';
   };
   draw();
   box.onclick = e => {
@@ -737,7 +743,7 @@ function wireEditor(it, mine) {
       const rev = await saveRev(it.kind, it.id, { stars, review: $('#r-text').value.trim() || null });
       state.editing = false; state.dirty = false;
       renderItem();
-      toast(hasWords(rev) ? 'Review saved' : 'Review removed');
+      toast(hasWords(rev) ? 'Et7afaz ✓' : 'Review removed');
     } catch (e) { toast('Could not save: ' + (e.message || e)); btn.disabled = false; }
   };
 }
@@ -765,7 +771,7 @@ function wireProgress(it) {
   };
   $('#s-next').onclick = () => {
     const cur = state.items.show.get(it.id), nx = nextEp(cur);
-    if (nx) saveItem({ ...cur, ...nx }, `Saved · S${nx.season} E${nx.episode}`);
+    if (nx) saveItem({ ...cur, ...nx }, `7al2a kaman · S${nx.season} E${nx.episode}`);
     else saveItem({ ...cur, status: 'watched', date: today() }, '5alasnah el mosalsal!');
   };
 }
@@ -794,9 +800,9 @@ function wireMarks(it) {
       try {
         await saveRev('book', it.id, { page: pages && page != null ? Math.min(page, pages) : page, finished });
         if (page && state.items.book.get(it.id).status === 'toread') await setStatus(state.items.book.get(it.id), 'reading', true);
-        if (finished) await maybeFinishBook(it.id);
+        const both = finished && await maybeFinishBook(it.id);
         renderItem();
-        toast(page == null ? 'Bookmark removed' : finished ? 'Finished ✓' : `Saved · page ${page}`);
+        toast(page == null ? 'Bookmark removed' : both ? '5alasnah!' : finished ? 'Finished ✓' : `Saved · page ${page}`);
       } catch (e) { toast('Could not save: ' + (e.message || e)); }
     };
     input.onchange = commit;
@@ -805,25 +811,29 @@ function wireMarks(it) {
   done.onclick = async () => {
     const mine = myRev(it) || {};
     try {
+      let both = false;
       if (mine.finished) await saveRev('book', it.id, { finished: false, page: pages && mine.page >= pages ? null : mine.page });
       else {
         await saveRev('book', it.id, { finished: true, page: pages || mine.page });
         if (state.items.book.get(it.id).status === 'toread') await setStatus(state.items.book.get(it.id), 'reading', true);
-        await maybeFinishBook(it.id);
+        both = await maybeFinishBook(it.id);
       }
       state.dirty = false;
       renderItem();
-      toast(mine.finished ? 'Marked as not finished' : 'Finished ✓');
+      toast(mine.finished ? 'Marked as not finished' : both ? '5alasnah!' : 'Finished ✓');
     } catch (e) { toast('Could not save: ' + (e.message || e)); }
   };
 }
 /* when everyone who has the book has finished it, it moves to Read by itself */
 async function maybeFinishBook(id) {
   const it = state.items.book.get(id);
-  if (!it || it.status === 'read') return;
+  if (!it || it.status === 'read') return false;
   const p = isCloud() ? partner() : null;
   const doneBy = uid => { const r = revsFor('book', id).find(x => x.user_id === uid); return r && r.finished; };
-  if (doneBy(state.me.id) && (!p || doneBy(p.id))) await setStatus(it, 'read', true);
+  const readers = revsFor('book', id).filter(r => r.page != null || r.finished).map(r => r.user_id);
+  if (!doneBy(state.me.id) || (p && !doneBy(p.id)) || readers.some(u => !doneBy(u))) return false;
+  await setStatus(it, 'read', true);
+  return !!p;
 }
 
 /* when something changes shelf, the list follows it, so going back shows it where it now lives */
@@ -853,8 +863,8 @@ async function setStatus(it, status, quiet) {
 }
 async function removeItem(it) {
   const K = KINDS[it.kind];
-  const extra = it.kind === 'book' ? 'Its reviews and bookmarks are deleted too.' : 'Its reviews are deleted too.';
-  if (!confirm(`Remove ${it.details.title}? ${extra}`)) return;
+  const extra = it.kind === 'book' ? 'Its reviews and bookmarks go too.' : 'Its reviews go too.';
+  if (!confirm(`Nesheel ${it.details.title}? ${extra}`)) return;
   try {
     await state.store.remove(K.table, { [K.key]: keyVal(it.kind, it.id) });
     state.items[it.kind].delete(it.id);
@@ -862,7 +872,7 @@ async function removeItem(it) {
     computeTickets();
     state.dirty = false;
     location.hash = K.list;
-    toast('Removed');
+    toast(`Bye bye ${it.details.title}`);
   } catch (e) { toast('Could not remove: ' + (e.message || e)); }
 }
 
@@ -887,7 +897,7 @@ function renderNotes() {
         <p>${esc(preview(n.body))}</p>
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
       </a>`).join('')}</div>`
-    : `<div class="empty">${f ? `<strong>No matches</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>The notebook is empty</strong>Lists, plans, gift ideas, anything.'}</div>`}`;
+    : `<div class="empty">${f ? `<strong>Mafeesh 7aga keda</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>El kashkool fady</strong>Lists, plans, gift ideas, anything.'}</div>`}`;
 }
 
 let noteT = null, noteDraft = null, saving = Promise.resolve(), fresh = null;
@@ -900,7 +910,7 @@ function renderNote() {
   el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}
     <article class="note-page">
       <input id="n-title" class="n-title" placeholder="Title" maxlength="140" aria-label="Title" autocomplete="off">
-      <textarea id="n-body" placeholder="Start writing…" aria-label="Note"></textarea>
+      <textarea id="n-body" placeholder="Yalla nekteb…" aria-label="Note"></textarea>
     </article>
     <div class="note-foot"><span id="n-status" class="label" role="status">${esc(editedLine(n))}</span><button type="button" class="text-btn label danger" id="n-del">Delete page</button></div></div>`;
   const t = $('#n-title'), b = $('#n-body');
@@ -1128,7 +1138,7 @@ function openImport(kind) {
   $('#i-add').onclick = async () => {
     const status = $('#i-status').value;
     const todo = rows.filter(r => r.pick >= 0 && r.results[r.pick] && !state.items[kind].has(r.results[r.pick].id));
-    if (!todo.length) { toast('Nothing new to add'); return; }
+    if (!todo.length) { toast('Kollo 3andena already'); return; }
     $('#i-add').disabled = true; let n = 0, fail = 0;
     for (const r of todo) {
       const pick = r.results[r.pick];
@@ -1144,7 +1154,7 @@ function openImport(kind) {
     followTab(kind, status);
     closeModal();
     if (state.route.v !== 'list' || state.section !== kind) location.hash = K.list; else render({ animate: true });
-    toast(`Added ${plural(n - fail, K.one, K.many)}` + (fail ? ` (${fail} failed)` : ''));
+    toast(`Zawedna ${plural(n - fail, K.one, K.many)}` + (fail ? ` (${fail} failed)` : ''));
   };
 }
 function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; }
