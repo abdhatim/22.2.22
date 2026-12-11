@@ -1,9 +1,12 @@
 # 22.2.22 — setup (about 15 minutes, all free)
 
-Three free services, no credit card:
-**TMDB** (movie data) · **Supabase** (shared database + login) · **GitHub Pages** (hosting).
+Free services, no credit card:
+**TMDB** (films and TV shows) · **Open Library** (books, no key needed) · **Supabase** (shared database + login) · **GitHub Pages** (hosting).
 
-## 1. TMDB key (movie search + details)
+The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the season and episode you stopped at),
+**Kotob** (books, each of you keeps your own bookmark) and **Kashkool** (shared notes).
+
+## 1. TMDB key (film and show search + details)
 1. Make an account at themoviedb.org.
 2. Settings → API → request a key (choose "Personal / non-commercial").
 3. Copy the **API Key (v3 auth)** into `config.js` as `TMDB_KEY`.
@@ -11,6 +14,8 @@ Three free services, no credit card:
 ## 2. Supabase (so you both see the same list)
 1. supabase.com → New project (free plan). Pick any region.
 2. SQL Editor → New query → paste everything from `supabase-setup.sql` → Run.
+   Then do the same with `supabase-v2.sql` (shows, books, notes, he/she). It only adds tables, so it is
+   safe to run on a project that already has films in it.
 3. Authentication → Providers → Email → turn **off** "Confirm email" (easier for two people).
 4. Project Settings → API → copy **Project URL** and the **anon public** key into `config.js`.
 5. Open the site, create **two accounts** (one each). Then Authentication → Sign In / Providers →
@@ -29,6 +34,7 @@ Three free services, no credit card:
   the anon key can only do what the database rules allow, and the rules only let logged-in
   users in.
 - Without Supabase details, the site still works but saves only in that one browser.
-- Movie data is a snapshot saved when you add a film, so your list keeps working even if TMDB is down.
+- Details are a snapshot saved when you add something, so your lists keep working even if TMDB or Open Library is down.
+  Shows you are watching refresh their seasons every few days, so new episodes appear.
 - Free Supabase projects pause after a week of no use; opening the dashboard and clicking
   "Restore" brings it back with your data.
