@@ -284,9 +284,43 @@ const cloudStore = {
 
 /* ---------- helpers ---------- */
 let toastT;
-function toast(msg) {
-  const t = $('#toast'); t.textContent = msg; t.hidden = false;
-  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 2600);
+function toast(msg, action) {
+  const t = $('#toast');
+  t.innerHTML = `<span>${esc(msg)}</span>${action ? `<button type="button" class="toast-act">${esc(action.label)}</button>` : ''}`;
+  if (action) $('.toast-act', t).onclick = () => { hideToast(); action.run(); };
+  t.hidden = false; void t.offsetWidth; t.classList.add('in');
+  clearTimeout(toastT); toastT = setTimeout(hideToast, action ? 6000 : 2600);
+}
+function hideToast() {
+  const t = $('#toast'); t.classList.remove('in');
+  clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 220);
+}
+
+/* our own confirm: a small ticket instead of the browser's grey box. Resolves true or false. */
+function ask(title, line, ok = 'Remove') {
+  return new Promise(resolve => {
+    const ov = document.createElement('div');
+    ov.className = 'overlay ask-ov';
+    ov.innerHTML = `<div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="ask-t"${line ? ' aria-describedby="ask-l"' : ''}>
+      <h2 id="ask-t">${esc(title)}</h2>${line ? `<p id="ask-l">${esc(line)}</p>` : ''}
+      <div class="dialog-actions"><button type="button" class="secondary" data-a="no">Cancel</button><button type="button" class="primary danger" data-a="yes">${esc(ok)}</button></div></div>`;
+    const before = document.activeElement;
+    const done = v => {
+      document.removeEventListener('keydown', key, true);
+      ov.classList.add('out');
+      setTimeout(() => ov.parentNode && ov.parentNode.removeChild(ov), 180);
+      if (before && before.focus) before.focus({ preventScroll: true });
+      resolve(v);
+    };
+    const key = e => {
+      if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); done(false); }
+      if (e.key === 'Tab') { const b = $$('button', ov); const i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); }
+    };
+    ov.onclick = e => { const a = e.target.closest('[data-a]'); if (a) done(a.dataset.a === 'yes'); else if (e.target === ov) done(false); };
+    document.addEventListener('keydown', key, true);
+    document.body.appendChild(ov);
+    $('[data-a="yes"]', ov).focus();
+  });
 }
 const hasWords = r => r.stars != null || !!r.review;
 const revsFor = (kind, id) => state.revs[kind].filter(r => r.id === id);
@@ -318,11 +352,15 @@ function art(kind, d, size) {
   if (kind === 'book') return coverUrl(d.cover, size === 'thumb' ? 'M' : 'L');
   return d.poster ? IMG + { thumb: 'w92', card: 'w342', page: 'w500' }[size] + d.poster : '';
 }
-/* the title sits underneath every poster, so a slow or missing image still reads like a cover */
+/* the title sits underneath every poster, so a slow or missing image still reads like a cover.
+   Images fade in once loaded; ones we have already shown appear at once, so a redraw never flickers. */
+const seenImg = new Set();
 function artBox(kind, d, size, alt = '') {
   const src = art(kind, d, size);
   const by = kind === 'book' && (d.authors || [])[0] ? `<small>${esc(d.authors[0])}</small>` : '';
-  return `<div class="art"><span class="ph-t">${esc(d.title)}${by}</span>${src ? `<img ${size === 'card' ? 'loading="lazy" ' : ''}alt="${esc(alt)}" src="${esc(src)}">` : ''}</div>`;
+  const lo = size === 'page' ? art(kind, d, 'card') : '';
+  const under = lo && lo !== src && seenImg.has(lo) ? `<img class="ok" alt="" src="${esc(lo)}">` : '';
+  return `<div class="art"><span class="ph-t">${esc(d.title)}${by}</span>${under}${src ? `<img ${size === 'card' ? 'loading="lazy" ' : ''}${seenImg.has(src) ? 'class="ok" ' : ''}alt="${esc(alt)}" src="${esc(src)}">` : ''}</div>`;
 }
 function pct(it, r) {
   if (!r) return null;
@@ -342,13 +380,37 @@ function computeTickets() {
 /* ---------- loading ---------- */
 const TABLES = ['movies', 'reviews', 'shows', 'show_reviews', 'books', 'book_reviews', 'notes', 'profiles'];
 const isMissing = e => /PGRST205|42P01/.test((e && e.code) || '') || /does not exist|could not find the table/i.test((e && e.message) || '');
-async function refresh() {
+/* the last copy we saw is kept on the phone, so the app opens instantly (and offline) and then catches up */
+const CACHE_KEY = '2222.cache';
+function readCache() { try { const c = JSON.parse(localGet(CACHE_KEY)); return c && state.me && c.uid === state.me.id ? c : null; } catch (e) { return null; } }
+function dropCache() { try { localStorage.removeItem(CACHE_KEY); } catch (e) { /* storage blocked */ } }
+let refreshing = null;
+function refresh() {
+  if (!refreshing) refreshing = load().finally(() => { refreshing = null; });
+  return refreshing;
+}
+async function load() {
   const got = await Promise.all(TABLES.map(t => state.store.select(t).then(rows => [t, rows || []], err => {
     if (t === 'movies' || t === 'reviews' || !isMissing(err)) throw err;
     return [t, null];
   })));
   const T = Object.fromEntries(got);
-  state.missing = new Set(got.filter(([, rows]) => rows === null).map(([t]) => t));
+  const banner = $('#banner');
+  if (banner.dataset.kind === 'offline') { banner.hidden = true; delete banner.dataset.kind; }
+  const sig = JSON.stringify(T);
+  if (sig === state.sig) return;
+  state.sig = sig;
+  apply(T);
+  if (isCloud()) {
+    try { localStorage.setItem(CACHE_KEY, JSON.stringify({ uid: state.me.id, T })); } catch (e) { /* full or blocked: fine */ }
+    const mineP = (T.profiles || []).find(p => p.user_id === state.me.id);
+    if (!state.missing.has('profiles') && (!mineP || mineP.name !== state.me.name)) {
+      state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, updated_at: nowISO() }, ['user_id']).catch(() => {});
+    }
+  }
+}
+function apply(T) {
+  state.missing = new Set(Object.entries(T).filter(([, rows]) => rows === null).map(([t]) => t));
   for (const [kind, K] of Object.entries(KINDS)) {
     state.items[kind] = new Map((T[K.table] || []).map(r => { const it = fromRow(kind, r); return [it.id, it]; }));
     state.revs[kind] = (T[K.rtable] || []).map(r => revFrom(kind, r));
@@ -361,20 +423,22 @@ async function refresh() {
   for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', seen: p.updated_at || '' });
   for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) seen(r.user_id, r.updated_at);
   for (const n of state.notes.values()) seen(n.updated_by, n.updated_at);
-  const mineP = (T.profiles || []).find(p => p.user_id === state.me.id);
   state.people.set(state.me.id, { name: state.me.name });
-  if (isCloud() && !state.missing.has('profiles') && (!mineP || mineP.name !== state.me.name)) {
-    state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, updated_at: nowISO() }, ['user_id']).catch(() => {});
-  }
   computeTickets();
   paint();
 }
+/* fresh data never yanks a field out from under you: pages you are typing on wait */
+const typing = () => { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('main')); };
 function paint() {
   const r = state.route; if (!r) return;
   if (r.v === 'list') render();
-  else if (r.v === 'item' && !state.dirty) renderItem();
+  else if (r.v === 'item' && !state.dirty && !typing()) renderItem();
   else if (r.v === 'notes') renderNotes();
-  else if (r.v === 'note' && !state.dirty) renderNote();
+  else if (r.v === 'note' && !state.dirty && !typing()) renderNote();
+}
+function skeleton() {
+  $('#grid').innerHTML = Array.from({ length: 6 }, () => '<div class="ticket skel" aria-hidden="true"><div class="face-top"><div class="art"></div></div><div class="face-bottom"><i></i><i></i><i></i></div></div>').join('');
+  $('#empty').hidden = true;
 }
 
 /* ---------- routing ---------- */
@@ -401,11 +465,39 @@ function route() {
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
   if (r.v === 'list') { render({ animate: !prev || prevSection !== state.section }); window.scrollTo(0, returning ? state.scroll[r.kind] || 0 : 0); }
-  else if (r.v === 'notes') { renderNotes(); window.scrollTo(0, returning ? state.scroll.notes || 0 : 0); }
+  else if (r.v === 'notes') { renderNotes({ animate: !returning }); window.scrollTo(0, returning ? state.scroll.notes || 0 : 0); }
   else {
     if (r.v === 'item') renderItem(); else if (r.v === 'note') renderNote(); else renderProfile();
     window.scrollTo(0, 0);
   }
+  document.title = pageTitle(r);
+  /* the poster travels between the card and the page; elsewhere the page just rises in */
+  if (r.v === 'item') setMorph($('#view-film .art'));
+  else if (r.v === 'list' && prev && prev.v === 'item' && prev.kind === r.kind) setMorph($(`#grid a.ticket[href="${itemHref(prev)}"] .art`));
+  else setMorph(null);
+  if (prev && !state.vt && !(r.v === 'list' && !returning)) { const view = $(VIEWS[r.v]); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+}
+function pageTitle(r) {
+  const brand = '22.2.22';
+  if (r.v === 'list') return `${KINDS[r.kind].name} · ${brand}`;
+  if (r.v === 'item') { const it = state.items[r.kind].get(r.id); return it ? `${it.details.title} · ${brand}` : brand; }
+  if (r.v === 'notes') return `Notebook · ${brand}`;
+  if (r.v === 'note') { const n = state.notes.get(r.id); return `${(n && n.title.trim()) || 'Untitled'} · ${brand}`; }
+  return `Profile · ${brand}`;
+}
+function setMorph(el) {
+  $$('.morph').forEach(x => { x.style.viewTransitionName = ''; x.classList.remove('morph'); });
+  if (el) { el.style.viewTransitionName = 'poster'; el.classList.add('morph'); }
+}
+const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+function navigate() {
+  state.navigated = true;
+  if (!document.startViewTransition || calm() || !state.route) { route(); return; }
+  state.vt = true;
+  const t = document.startViewTransition(() => route());
+  /* a quicker second tap cancels the first animation; that is fine and not an error */
+  t.ready.catch(() => {}); t.updateCallbackDone.catch(() => {});
+  t.finished.catch(() => {}).then(() => { state.vt = false; });
 }
 function goBack() {
   if (state.navigated) { history.back(); return; }
@@ -426,7 +518,7 @@ function chrome() {
   state.chromeFor = sec;
   searchSeq++;
   const q = $('#q');
-  q.value = ''; state.noteFilter = '';
+  q.value = ''; state.noteFilter = ''; $('#q-clear').hidden = true;
   q.placeholder = media ? KINDS[sec].search : 'Search the notebook';
   $('#btn-import').classList.toggle('ghost', !media);
   $('#btn-import').tabIndex = media ? 0 : -1;
@@ -442,7 +534,7 @@ function render(opts = {}) {
   const all = [...state.items[kind].values()];
   const tabs = $('#tabs');
   tabs.className = 'tabs' + (K.statuses.length > 2 ? ' three' : '');
-  tabs.innerHTML = K.statuses.map(s => `<button class="tab${s === state.tab[kind] ? ' on' : ''}" data-tab="${s}" aria-pressed="${s === state.tab[kind]}">${esc(K.tab[s])}<sup>${all.filter(m => m.status === s).length}</sup></button>`).join('');
+  tabs.innerHTML = K.statuses.map(s => `<button class="tab${s === state.tab[kind] ? ' on' + (opts.tabMoved ? ' slid' : '') : ''}" data-tab="${s}" aria-pressed="${s === state.tab[kind]}">${esc(K.tab[s])}<sup>${all.filter(m => m.status === s).length}</sup></button>`).join('');
   $('#list-h').textContent = K.name;
 
   const f = state.filter.trim().toLowerCase();
@@ -461,6 +553,7 @@ function render(opts = {}) {
   grid.classList.remove('animate');
   if (opts.animate) { void grid.offsetWidth; grid.classList.add('animate'); }
   grid.innerHTML = list.map(ticketCard).join('');
+  if (state.justAdded) { const c = $(`a.ticket[href="${itemHref(state.justAdded)}"]`, grid); if (c) c.classList.add('stamped'); state.justAdded = null; }
 
   const empty = $('#empty');
   empty.hidden = list.length > 0;
@@ -521,6 +614,7 @@ async function addItem(kind, id, status, doc) {
     state.items[kind].set(id, it);
     computeTickets();
     followTab(kind, status);
+    state.justAdded = it;
     if (state.route.v !== 'list' || state.section !== kind) location.hash = K.list; else render();
     toast(`${details.title} 3andena dlwa2ty`);
   } catch (e) { toast('Could not add: ' + (e.message || e)); }
@@ -531,6 +625,7 @@ function onSearch() {
   clearTimeout(searchT);
   const q = $('#q').value.trim();
   const box = $('#results');
+  $('#q-clear').hidden = !$('#q').value;
   if (state.section === 'notes') {
     state.noteFilter = q;
     if (state.route.v !== 'notes') location.hash = '#/notes'; else renderNotes();
@@ -540,18 +635,20 @@ function onSearch() {
   if (q.length < 2) { box.hidden = true; searchSeq++; return; }
   searchT = setTimeout(async () => {
     const seq = ++searchSeq;
-    box.hidden = false; box.innerHTML = '<div class="res-note">Searching…</div>';
+    box.hidden = false; box.innerHTML = '<div class="res-note loading">Searching</div>';
     try {
-      const rs = (await SEARCH[kind](q)).slice(0, 8);
+      /* "crash (2004)" narrows to that year; a bare number stays part of the title (Blade Runner 2049) */
+      const ym = q.match(/^(.*\S)\s*\(((?:18|19|20)\d\d)\)$/);
+      const rs = (await SEARCH[kind](ym ? ym[1] : q, ym ? ym[2] : undefined)).slice(0, 8);
       if (seq !== searchSeq) return;
       lastResults = new Map(rs.map(r => [r.id, r]));
-      if (!rs.length) { box.innerHTML = '<div class="res-note">Mala2nash 7aga. Maybe the year?</div>'; return; }
+      if (!rs.length) { box.innerHTML = '<div class="res-note">Mala2nash 7aga. Maybe with the year, like crash (2004)?</div>'; return; }
       box.innerHTML = rs.map(r => {
         const img = r.thumb ? `<img alt="" src="${esc(r.thumb)}">` : '<div class="ph"></div>';
         const acts = state.items[kind].has(r.id)
           ? `<button class="secondary" data-open="${esc(r.id)}" data-kind="${kind}">3andena ✓</button>`
           : K.adds.map((s, i) => `<button class="${i ? 'secondary' : 'primary'}" data-add="${esc(r.id)}" data-kind="${kind}" data-st="${s}">+ ${esc(K.tab[s])}</button>`).join('');
-        return `<div class="res">${img}<div class="info"><div class="t">${esc(r.title)}<span class="y">${esc(r.year)}</span></div><div class="o">${esc(r.sub)}</div></div><div class="acts">${acts}</div></div>`;
+        return `<div class="res" data-res="${esc(r.id)}">${img}<div class="info"><div class="t">${esc(r.title)}<span class="y">${esc(r.year)}</span></div><div class="o">${esc(r.sub)}</div></div><div class="acts">${acts}</div></div>`;
       }).join('');
     } catch (e) { if (seq === searchSeq) box.innerHTML = `<div class="res-note">${esc(e.message)}</div>`; }
   }, 300);
@@ -565,6 +662,13 @@ function kicker(it) {
   if (it.status === 'watching') return 'Watching' + (it.season != null ? ` · at S${it.season} E${it.episode}` : '');
   if (it.status === 'reading') return 'Reading';
   return K.tab[it.status] + (it.date ? ` · ${fmtLong(it.date)}` : '');
+}
+function outLinks(it) {
+  const id = encodeURIComponent(it.id);
+  const a = (href, text) => `<a href="${href}" target="_blank" rel="noopener">${text} <span aria-hidden="true">↗</span></a>`;
+  if (it.kind === 'film') return a(`https://letterboxd.com/tmdb/${id}/`, 'Letterboxd') + a(`https://www.themoviedb.org/movie/${id}`, 'TMDB');
+  if (it.kind === 'show') return a(`https://www.themoviedb.org/tv/${id}`, 'TMDB');
+  return a(`https://openlibrary.org/works/${id}`, 'Open Library') + a(`https://www.goodreads.com/search?q=${encodeURIComponent(it.details.title + ' ' + ((it.details.authors || [])[0] || ''))}`, 'Goodreads');
 }
 function facts(it) {
   const d = it.details;
@@ -648,10 +752,11 @@ function renderItem() {
         ${genres ? `<div class="genres label">${genres}</div>` : ''}
         ${d.overview ? `<p class="overview${d.overview.length > 650 ? ' long' : ''}" id="f-over">${esc(d.overview)}</p>${d.overview.length > 650 ? '<button type="button" class="text-btn label more" id="f-more" aria-controls="f-over" aria-expanded="false">More ↓</button>' : ''}` : ''}
         ${(d.cast || []).length ? `<p class="cast">Starring <b>${esc(d.cast.join(', '))}</b></p>` : ''}
+        <p class="links label">${outLinks(it)}</p>
         ${kind === 'book' ? marksSection(it) : ''}
         <div class="section-h label">${isCloud() ? 'Our reviews' : 'Your review'}</div>
         <div class="reviews">
-          ${state.editing || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
+          ${state.editing || getDraft(it) || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
           ${others.map(r => reviewCard(it, r, false)).join('')}
           ${waiting}
         </div>
@@ -665,7 +770,9 @@ function renderItem() {
   const more = $('#f-more', el);
   if (more) more.onclick = () => { $('#f-over').classList.remove('long'); more.remove(); };
   const edit = $('#r-edit', el);
-  if (edit) edit.onclick = () => { state.editing = true; renderItem(); $('#r-text').focus(); };
+  if (edit) edit.onclick = () => { state.editing = true; renderItem(); const t = $('#r-text'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); };
+  const del = $('#r-del', el);
+  if (del) del.onclick = () => deleteReview(it);
   if ($('#r-save', el)) wireEditor(it, mine);
   if (kind === 'show' && it.status === 'watching') wireProgress(it);
   if (kind === 'book') wireMarks(it);
@@ -693,59 +800,86 @@ function reviewCard(it, r, isMine) {
   return `<article class="review">
     <header><span class="seal" aria-hidden="true">${esc(initial(name))}</span><span class="who">${esc(name)}</span>${r.stars != null ? starsEl(r.stars) : ''}</header>
     ${r.review ? `<p>${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
-    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<button class="text-btn label" id="r-edit">Edit</button>' : ''}</footer>
+    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<span class="r-acts"><button class="text-btn label" id="r-edit">Edit</button><button class="text-btn label danger" id="r-del">Delete</button></span>' : ''}</footer>
   </article>`;
 }
+/* a half-written review is kept on this phone until it is saved or thrown away */
+const draftKey = it => `2222.draft.${it.kind}.${it.id}`;
+const getDraft = it => { try { return JSON.parse(localGet(draftKey(it))); } catch (e) { return null; } };
+const setDraft = (it, v) => { try { if (v) localStorage.setItem(draftKey(it), JSON.stringify(v)); else localStorage.removeItem(draftKey(it)); } catch (e) { /* storage blocked */ } };
 function editorCard(it, mine) {
-  const has = mine && hasWords(mine);
-  return `<article class="review" id="my-review">
-    <header><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span><span class="who">${esc(state.me.name)}</span></header>
+  const has = mine && hasWords(mine), draft = getDraft(it);
+  const text = draft ? draft.review || '' : (mine && mine.review) || '';
+  return `<article class="review editing" id="my-review">
+    <header><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span><span class="who">${esc(state.me.name)}</span>${draft ? '<span class="label draft-tag">Draft</span>' : ''}</header>
     <div class="rate">
       <button type="button" class="rate-in" id="r-stars" role="slider" aria-label="Your rating, in half stars" aria-valuemin="0" aria-valuemax="5"></button>
       <span class="val label" id="r-val"></span>
     </div>
-    <textarea id="r-text" placeholder="El ra2y bsara7a…">${esc((mine && mine.review) || '')}</textarea>
+    <textarea id="r-text" placeholder="El ra2y bsara7a…">${esc(text)}</textarea>
     <div class="editor-actions">
       <button type="button" class="text-btn label" id="r-clear">No stars</button>
-      <span>${has ? '<button type="button" class="text-btn label" id="r-cancel">Cancel</button>&ensp;' : ''}<button type="button" class="primary" id="r-save">Save review</button></span>
+      <span>${has || draft ? `<button type="button" class="text-btn label" id="r-cancel">${draft ? 'Discard' : 'Cancel'}</button>&ensp;` : ''}<button type="button" class="primary" id="r-save">Save review</button></span>
     </div>
   </article>`;
 }
 function wireEditor(it, mine) {
-  let stars = mine ? mine.stars : null;
-  const box = $('#r-stars');
-  const draw = () => {
-    box.innerHTML = starsEl(stars);
+  const draft = getDraft(it);
+  let stars = draft ? draft.stars : mine ? mine.stars : null;
+  const box = $('#r-stars'), text = $('#r-text');
+  const draw = (shown = stars) => {
+    box.innerHTML = starsEl(shown);
     box.setAttribute('aria-valuenow', stars ?? 0);
     box.setAttribute('aria-valuetext', stars == null ? 'Not rated' : fmtStars(stars) + ' stars');
-    $('#r-val').textContent = stars == null ? 'Kam negma?' : fmtStars(stars) + ' / 5';
+    $('#r-val').textContent = shown == null ? 'Kam negma?' : fmtStars(shown) + ' / 5';
   };
+  const keep = () => { state.dirty = true; setDraft(it, { stars, review: text.value }); };
+  const set = v => { stars = v; keep(); draw(); if (v != null) { box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop'); } };
+  const at = e => { const r = box.firstElementChild.getBoundingClientRect(); return Math.max(0.5, Math.ceil((Math.min(Math.max(e.clientX - r.left, 0), r.width) / r.width) * 10) / 2); };
   draw();
-  box.onclick = e => {
-    const r = box.firstElementChild.getBoundingClientRect();
-    if (!e.clientX && !e.clientY) return;
-    const x = Math.min(Math.max(e.clientX - r.left, 0), r.width);
-    stars = Math.max(0.5, Math.ceil((x / r.width) * 10) / 2);
-    state.dirty = true; draw();
-  };
+  /* tap or drag along the stars; with a mouse, hovering previews */
+  let dragging = false;
+  box.onpointerdown = e => { dragging = true; box.setPointerCapture && box.setPointerCapture(e.pointerId); draw(at(e)); };
+  box.onpointermove = e => { if (dragging || e.pointerType === 'mouse') draw(at(e)); };
+  box.onpointerup = e => { if (!dragging) return; dragging = false; set(at(e)); };
+  box.onpointercancel = () => { dragging = false; draw(); };
+  box.onpointerleave = () => { if (!dragging) draw(); };
+  box.onclick = e => { if (!e.clientX && !e.clientY) return; e.preventDefault(); };
   box.onkeydown = e => {
     const step = { ArrowRight: .5, ArrowUp: .5, ArrowLeft: -.5, ArrowDown: -.5 }[e.key];
-    if (step) { e.preventDefault(); stars = Math.min(5, Math.max(.5, (stars ?? 0) + step)); state.dirty = true; draw(); }
-    if (e.key === 'Backspace' || e.key === 'Delete') { stars = null; state.dirty = true; draw(); }
+    if (step) { e.preventDefault(); set(Math.min(5, Math.max(.5, (stars ?? 0) + step))); }
+    if (e.key === 'Backspace' || e.key === 'Delete') set(null);
   };
-  $('#r-clear').onclick = () => { stars = null; state.dirty = true; draw(); };
-  $('#r-text').oninput = () => { state.dirty = true; };
+  $('#r-clear').onclick = () => set(null);
+  const grow = () => { text.style.height = 'auto'; text.style.height = Math.max(110, text.scrollHeight + 2) + 'px'; };
+  grow();
+  text.oninput = () => { grow(); keep(); };
+  text.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) { e.preventDefault(); $('#r-save').click(); } };
   const cancel = $('#r-cancel');
-  if (cancel) cancel.onclick = () => { state.editing = false; state.dirty = false; renderItem(); };
+  if (cancel) cancel.onclick = () => { setDraft(it, null); state.editing = false; state.dirty = false; renderItem(); };
   $('#r-save').onclick = async () => {
     const btn = $('#r-save'); btn.disabled = true;
     try {
-      const rev = await saveRev(it.kind, it.id, { stars, review: $('#r-text').value.trim() || null });
+      const rev = await saveRev(it.kind, it.id, { stars, review: text.value.trim() || null });
+      setDraft(it, null);
       state.editing = false; state.dirty = false;
       renderItem();
       toast(hasWords(rev) ? 'Et7afaz ✓' : 'Review removed');
     } catch (e) { toast('Could not save: ' + (e.message || e)); btn.disabled = false; }
   };
+}
+async function deleteReview(it) {
+  const mine = myRev(it); if (!mine) return;
+  const before = { stars: mine.stars, review: mine.review };
+  try {
+    await saveRev(it.kind, it.id, { stars: null, review: null });
+    state.editing = false; state.dirty = false;
+    renderItem();
+    toast('Review deleted', { label: 'Undo', run: async () => {
+      try { await saveRev(it.kind, it.id, before); if (state.route.v === 'item' && state.route.id === it.id) renderItem(); toast('Back ✓'); }
+      catch (e) { toast('Could not undo: ' + (e.message || e)); }
+    } });
+  } catch (e) { toast('Could not delete: ' + (e.message || e)); }
 }
 async function saveRev(kind, id, patch) {
   const K = KINDS[kind];
@@ -864,7 +998,7 @@ async function setStatus(it, status, quiet) {
 async function removeItem(it) {
   const K = KINDS[it.kind];
   const extra = it.kind === 'book' ? 'Its reviews and bookmarks go too.' : 'Its reviews go too.';
-  if (!confirm(`Nesheel ${it.details.title}? ${extra}`)) return;
+  if (!(await ask(`Nesheel ${it.details.title}?`, extra))) return;
   try {
     await state.store.remove(K.table, { [K.key]: keyVal(it.kind, it.id) });
     state.items[it.kind].delete(it.id);
@@ -883,7 +1017,7 @@ function editedLine(n) {
   const who = n.updated_by === state.me.id ? 'you' : n.updated_by_name || 'them';
   return `Edited by ${who} · ${fmtWhen(n.updated_at)}`;
 }
-function renderNotes() {
+function renderNotes(opts = {}) {
   const el = $('#view-notes');
   if (blocked('notes')) { el.innerHTML = `<h1 class="sr-only">Notebook</h1><div class="empty">${SETUP}</div>`; return; }
   const f = state.noteFilter.trim().toLowerCase();
@@ -892,7 +1026,7 @@ function renderNotes() {
   el.innerHTML = `<h1 class="sr-only">Notebook</h1>
     <div class="programme"><div class="tabs"><span class="tab on">Notebook<sup>${all.length}</sup></span></div>
       <button type="button" class="primary" data-act="note">+ New page</button></div>
-    ${list.length ? `<div class="notes">${list.map((n, i) => `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
+    ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
         <h3${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}</h3>
         <p>${esc(preview(n.body))}</p>
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
@@ -928,7 +1062,7 @@ function renderNote() {
   b.oninput = () => { grow(); onInput(); };
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); b.focus(); } };
   $('#n-del').onclick = async () => {
-    if (!confirm('Delete this page?')) return;
+    if (!(await ask('Delete this page?', 'Neither of you will see it again.', 'Delete'))) return;
     clearTimeout(noteT); noteDraft = null;
     try {
       await state.store.remove('notes', { id });
@@ -1076,7 +1210,7 @@ function renderProfile() {
     } catch (err) { say('#pf-pass-msg', err.message || String(err), true); }
     btn.disabled = false;
   };
-  $('#pf-out').onclick = async () => { await sb.auth.signOut(); location.hash = ''; location.reload(); };
+  $('#pf-out').onclick = async () => { dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
 function updateSeal() { $('#btn-me').textContent = initial(state.me && state.me.name); }
@@ -1157,7 +1291,11 @@ function openImport(kind) {
     toast(`Zawedna ${plural(n - fail, K.one, K.many)}` + (fail ? ` (${fail} failed)` : ''));
   };
 }
-function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; }
+function closeModal() {
+  const m = $('#modal'); if (m.hidden || m.classList.contains('out')) return;
+  m.classList.add('out'); document.body.style.overflow = '';
+  setTimeout(() => { m.hidden = true; m.classList.remove('out'); }, calm() ? 0 : 200);
+}
 
 /* ---------- sign in (shared mode only) ---------- */
 function showAuth() {
@@ -1201,18 +1339,40 @@ function showAuth() {
 /* ---------- boot ---------- */
 function wire() {
   $('#q').addEventListener('input', onSearch);
+  /* arrows walk the results, Enter takes the first action of the highlighted one, Escape clears */
+  $('#q').addEventListener('keydown', e => {
+    const box = $('#results'), rows = box.hidden ? [] : $$('.res', box);
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) {
+      e.preventDefault();
+      const i = rows.findIndex(x => x.classList.contains('active'));
+      const n = e.key === 'ArrowDown' ? (i + 1) % rows.length : (i <= 0 ? rows.length - 1 : i - 1);
+      rows.forEach((x, k) => x.classList.toggle('active', k === n));
+      rows[n].scrollIntoView({ block: 'nearest' });
+    } else if (e.key === 'Enter') {
+      const row = rows.find(x => x.classList.contains('active')) || (rows.length === 1 ? rows[0] : null);
+      if (row) { e.preventDefault(); $('button', row).click(); }
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if ($('#q').value) { $('#q').value = ''; onSearch(); } else $('#q').blur();
+      box.hidden = true;
+    }
+  });
+  $('#q-clear').onclick = () => { $('#q').value = ''; onSearch(); $('#results').hidden = true; $('#q').focus(); };
+  document.addEventListener('load', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.art')) { t.classList.add('ok'); seenImg.add(t.getAttribute('src')); } }, true);
   $('#q').addEventListener('focus', () => { if (state.section !== 'notes' && $('#results').innerHTML && $('#q').value.trim().length > 1) $('#results').hidden = false; });
   document.addEventListener('click', e => {
     if (!e.target.closest('.searchbox')) $('#results').hidden = true;
     const add = e.target.closest('[data-add]');
-    if (add) { addItem(add.dataset.kind, add.dataset.add, add.dataset.st); $('#results').hidden = true; $('#q').value = ''; return; }
+    if (add) { addItem(add.dataset.kind, add.dataset.add, add.dataset.st); $('#results').hidden = true; $('#q').value = ''; $('#q-clear').hidden = true; return; }
+    const card = e.target.closest('a.ticket');
+    if (card && !e.metaKey && !e.ctrlKey && !e.shiftKey) setMorph($('.art', card));
     const open = e.target.closest('[data-open]');
-    if (open) { $('#results').hidden = true; $('#q').value = ''; location.hash = `#/${open.dataset.kind}/${encodeURIComponent(open.dataset.open)}`; return; }
+    if (open) { $('#results').hidden = true; $('#q').value = ''; $('#q-clear').hidden = true; location.hash = `#/${open.dataset.kind}/${encodeURIComponent(open.dataset.open)}`; return; }
     if (e.target.closest('[data-back]')) { goBack(); return; }
     const tab = e.target.closest('#tabs [data-tab]');
     if (tab) {
       const kind = state.section;
-      if (state.tab[kind] !== tab.dataset.tab) { state.tab[kind] = tab.dataset.tab; localSet(tabKey(kind), tab.dataset.tab); render({ animate: true }); }
+      if (state.tab[kind] !== tab.dataset.tab) { state.tab[kind] = tab.dataset.tab; localSet(tabKey(kind), tab.dataset.tab); render({ animate: true, tabMoved: true }); }
       return;
     }
     if (e.target.closest('[data-act="note"]')) { newNote(); return; }
@@ -1220,15 +1380,21 @@ function wire() {
   });
   document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.art')) t.remove(); }, true);
   document.addEventListener('keydown', e => {
+    const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
+    if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && $('#modal').hidden && !$('.ask-ov')) { e.preventDefault(); $('#q').focus(); return; }
     if (e.key !== 'Escape') return;
     if (!$('#modal').hidden) closeModal(); else $('#results').hidden = true;
   });
   $('#filter').oninput = e => { state.filter = e.target.value; render(); };
   $('#sort').onchange = e => { state.sort = e.target.value; render(); };
   $('#btn-import').onclick = () => { if (state.section !== 'notes') openImport(state.section); };
-  window.addEventListener('hashchange', () => { state.navigated = true; route(); });
-  window.addEventListener('focus', () => { if (isCloud() && $('#modal').hidden) refresh().catch(() => {}); });
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); });
+  window.addEventListener('hashchange', navigate);
+  /* catch up with the other phone: when you come back to the app, when the connection returns, and every minute while it is open */
+  const catchUp = () => { if (isCloud() && $('#modal').hidden && !document.hidden) refresh().catch(offline); };
+  window.addEventListener('focus', catchUp);
+  window.addEventListener('online', catchUp);
+  setInterval(catchUp, 60000);
+  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); else catchUp(); });
   window.addEventListener('pagehide', () => flushNote());
 }
 
@@ -1248,11 +1414,21 @@ async function boot() {
     }
     if (!C.TMDB_KEY) { banner.hidden = false; banner.textContent = 'Film and show search is off: add your free TMDB key to config.js (see README).'; }
     updateSeal();
+    const cached = isCloud() ? readCache() : null;
+    if (cached) { state.sig = JSON.stringify(cached.T); apply(cached.T); route(); }
+    else skeleton();
     await refresh();
   } catch (e) {
-    banner.hidden = false; banner.textContent = 'Something went wrong loading your list: ' + (e.message || e);
+    if (state.route) offline(e);
+    else { banner.hidden = false; banner.textContent = 'Something went wrong loading your list: ' + (e.message || e); }
   }
-  route();
+  if (!state.route) route();
+  if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+}
+function offline() {
+  const banner = $('#banner');
+  banner.dataset.kind = 'offline'; banner.hidden = false;
+  banner.textContent = navigator.onLine === false ? 'Offline. Showing what was here last time; changes will not save until you are back online.' : 'Could not reach the server. Showing what was here last time.';
 }
 boot();
 })();
