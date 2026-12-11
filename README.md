@@ -47,9 +47,11 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
 
 The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
-To add a new outfit, for example the beret for Films:
+Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him); run it, then `cut.py` as below, to change them.
 
-1. Save her drawing as `art/source/couple-beret.jpg`. Use a plain light background, with both of them side by side, as in the others.
-2. Run `python3 art/source/cut.py art/source/couple-beret.jpg beret`. This needs Pillow and numpy. It makes `art/couple-beret.webp`, plus a night copy with light arms for the Evening show theme.
-3. In `app.js`, set the section to it in `STAGE`, for example `film: 'beret'`. Then add one line to `style.css` next to the glasses one:
-   `[data-art="beret"] .couple,.couple[data-art="beret"]{--day:url(art/couple-beret.webp);--night:url(art/couple-beret-night.webp);}`
+To add a new outfit, for example a scarf for Films:
+
+1. Save her drawing as `art/source/couple-scarf.jpg`. Use a plain light background, with both of them side by side, as in the others.
+2. Run `python3 art/source/cut.py art/source/couple-scarf.jpg scarf`. This needs Pillow and numpy. It makes `art/couple-scarf.webp`, plus a night copy with light arms for the Evening show theme. Things they hold keep their own colours at night; only thin arm strokes turn light.
+3. In `app.js`, set the section to it in `STAGE`, for example `film: 'scarf'`. Then add one line to `style.css` next to the glasses one:
+   `[data-art="scarf"] .couple{--day:url(art/couple-scarf.webp);--night:url(art/couple-scarf-night.webp);}`

@@ -26,6 +26,17 @@ def fill_holes(m):
     a=np.asarray(im2)[1:-1,1:-1]
     return a!=128
 
+def blobs(m,keep_if):
+    """Keeps the connected parts of mask m for which keep_if(part) is true."""
+    im=Image.fromarray((m*255).astype(np.uint8)).convert('L'); keep=np.zeros_like(m)
+    while True:
+        a=np.asarray(im); left=np.argwhere(a==255)
+        if not len(left): return keep
+        y,x=left[0]; ImageDraw.floodfill(im,(int(x),int(y)),128)
+        blob=np.asarray(im)==128
+        if keep_if(blob): keep|=blob
+        im.paste(0,mask=Image.fromarray((blob*255).astype(np.uint8)))
+
 def process(name):
     a=np.asarray(Image.open(name).convert('RGB')).astype(np.float32)
     bg=np.array([242,242,242],np.float32)
@@ -45,7 +56,15 @@ def process(name):
             k=shift(known,dy,dx); acc+=shift(rgb,dy,dx)*k[...,None]; n+=k
         grow=(~known)&(n>0)
         rgb[grow]=acc[grow]/n[grow][:,None]; known|=grow
-    arms=(al>0.05)&~dilate(body,3)
+    # things they hold (a notepad, a remote) are thick; arms are thin strokes. Only the arms turn to chalk at night.
+    fruit=dilate(blobs(body,lambda b:b.sum()>=600),3)       # small coloured dots (a remote's buttons) are not fruit
+    out=(al>0.5)&~fruit
+    thick=~dilate(~out,7)
+    near=dilate(blobs(thick,lambda b:b.sum()>=120),30)      # hands crossing make only small cores
+    held=blobs(dilate(~dilate(~out,4),5)&out,lambda b:(b&near).any())   # thin arm strokes drop out here
+    held=dilate(held&dilate(thick,17),5)                    # and an arm drawn thicker stops at the object's edge
+    dark=rgb.mean(2)<150
+    arms=(al>0.05)&~fruit&~held&dilate(dark,1)
     stubs=(al>0.05)&~body&(sat<70)
     return rgb,al,body,arms,stubs
 

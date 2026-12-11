@@ -95,6 +95,9 @@ a{color:inherit;text-decoration:none;}
 .couple{--day:url(art/couple-plain.webp);--night:url(art/couple-plain-night.webp);
   display:block;aspect-ratio:1.91;background:var(--day) center bottom/contain no-repeat;}
 [data-art="glasses"] .couple,.couple[data-art="glasses"]{--day:url(art/couple-glasses.webp);--night:url(art/couple-glasses-night.webp);}
+[data-art="beret"] .couple{--day:url(art/couple-beret.webp);--night:url(art/couple-beret-night.webp);}
+[data-art="shows"] .couple{--day:url(art/couple-shows.webp);--night:url(art/couple-shows-night.webp);}
+[data-art="notes"] .couple{--day:url(art/couple-notes.webp);--night:url(art/couple-notes-night.webp);}
 :root[data-mode="evening"] .couple{background-image:var(--night);}
 /* each section's pair stands on the perforation, at its right end */
 .stage{position:relative;margin:0 var(--gutter);}

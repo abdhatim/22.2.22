@@ -626,12 +626,14 @@ function chrome() {
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
+  const box = $('.searchbox');
+  if (box.hidden !== away) { box.hidden = away; if (away) { $('#results').hidden = true; } }
   if (state.chromeFor === sec) return;
   state.chromeFor = sec;
   searchSeq++;
   const q = $('#q');
   q.value = ''; state.noteFilter = ''; $('#q-clear').hidden = true;
-  q.placeholder = media ? KINDS[sec].search : 'bendawar 3ala eh?';
+  q.placeholder = media ? KINDS[sec].search : 'benfakar f eh?';
   if (media) $('#sort option[value="watched"]').textContent = KINDS[sec].sortDone;
 }
 
@@ -1180,7 +1182,7 @@ function renderNotes(opts = {}) {
         ${sp.text.trim() ? `<p dir="auto">${esc(preview(sp.text))}</p>` : ''}${checksPreview(sp.items)}
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
       </a>`; }).join('')}</div>`
-    : `<div class="empty">${f ? `<strong>Mafeesh 7aga keda</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>El kashkool fady</strong>Lists, plans, gift ideas, anything.'}</div>`}`;
+    : `<div class="empty">${f ? `<strong>Mafeesh 7aga keda</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>El kashkool fady</strong>mostanqa3 el afkar'}</div>`}`;
 }
 
 let noteT = null, noteDraft = null, saving = Promise.resolve(), fresh = null;
@@ -1497,7 +1499,7 @@ function faceOf(uid) {
 const faceImg = f => `<img src="art/${f}.webp" alt="" draggable="false">`;
 const sealHtml = (uid, name) => { const f = faceOf(uid); return `<span class="seal${f ? ' face' : ''}" aria-hidden="true">${f ? faceImg(f) : esc(initial(name))}</span>`; };
 /* each section's pair of them, standing on the perforation */
-const STAGE = { film: 'plain', show: 'plain', book: 'glasses', notes: 'plain' };
+const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes' };
 function updateSeal() {
   const b = $('#btn-me'), f = state.me && faceOf(state.me.id);
   b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
@@ -1700,7 +1702,7 @@ function wire() {
   document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.art')) t.remove(); }, true);
   document.addEventListener('keydown', e => {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
-    if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && $('#modal').hidden && !$('.ask-ov')) { e.preventDefault(); $('#q').focus(); return; }
+    if (e.key === '/' && !inField && !e.metaKey && !e.ctrlKey && $('#modal').hidden && !$('.ask-ov') && !$('.searchbox').hidden) { e.preventDefault(); $('#q').focus(); return; }
     if (e.key !== 'Escape') return;
     if (!$('#modal').hidden) closeModal(); else $('#results').hidden = true;
   });
