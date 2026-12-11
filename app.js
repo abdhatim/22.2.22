@@ -29,7 +29,7 @@ const KINDS = {
     doneOn: 'Watched on', sortDone: 'Date seen', example: 'Crash (2004)', sample: 'Interstellar&#10;Parasite (2019)&#10;The Notebook',
     empty: {
       watched: ['Lesa ma etfaragnash 3ala 7aga', 'Our first ticket goes here.'],
-      watchlist: ['Nothing saved for later', 'For our next movie night.'],
+      watchlist: ['El list fadya', 'For our next movie night.'],
     },
   },
   show: {
@@ -40,8 +40,8 @@ const KINDS = {
     doneOn: 'Finished on', sortDone: 'Date finished', example: 'The Office (2005)', sample: 'Breaking Bad&#10;The Office (2005)&#10;Fleabag',
     empty: {
       watching: ['Mafeesh mosalsal dlwa2ty', 'Whatever we start next lives here.'],
-      watched: ['No finished shows yet', 'The ones we see through to the end.'],
-      watchlist: ['Nothing saved for later', 'Shows we want to start one day.'],
+      watched: ['Lesa ma 5alasnash 7aga', 'The ones we see through to the end.'],
+      watchlist: ['El list fadya', 'Shows we want to start one day.'],
     },
   },
   book: {
@@ -52,8 +52,8 @@ const KINDS = {
     doneOn: 'Finished on', sortDone: 'Date finished', example: 'Normal People (2018)', sample: 'Normal People&#10;The Secret History (1992)&#10;Palace Walk',
     empty: {
       reading: ['Ma7adesh bye2ra 7aga', 'Whatever we pick up next lives here.'],
-      read: ['No finished books yet', 'Once we have both finished one, it moves here.'],
-      toread: ['The shelf is empty', 'Books we want to get to.'],
+      read: ['Lesa ma 2arenash 7aga', 'Once we have both finished one, it moves here.'],
+      toread: ['El raff fady', 'Books we want to get to.'],
     },
   },
 };
@@ -508,9 +508,9 @@ const back = (text = '← Back to the list') => `<button class="back label" data
 
 /* the masthead follows the section you are in */
 function chrome() {
-  const sec = state.section, media = sec !== 'notes';
+  const sec = state.section, media = sec !== 'notes', away = state.route && state.route.v === 'profile';
   $$('.sections a').forEach(a => {
-    const on = a.dataset.sec === sec;
+    const on = !away && a.dataset.sec === sec;
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -519,11 +519,7 @@ function chrome() {
   searchSeq++;
   const q = $('#q');
   q.value = ''; state.noteFilter = ''; $('#q-clear').hidden = true;
-  q.placeholder = media ? KINDS[sec].search : 'Search the notebook';
-  $('#btn-import').classList.toggle('ghost', !media);
-  $('#btn-import').tabIndex = media ? 0 : -1;
-  $('#btn-import').setAttribute('aria-hidden', String(!media));
-  state.filter = ''; $('#filter').value = '';
+  q.placeholder = media ? KINDS[sec].search : 'bendawar 3ala eh?';
   if (media) $('#sort option[value="watched"]').textContent = KINDS[sec].sortDone;
 }
 
@@ -572,11 +568,11 @@ function metaLine(it) {
   return [d.year, (d.director || [])[0]].filter(Boolean).join(' · ');
 }
 function stubRight(it) {
-  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Lesa</span>';
+  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Not yet</span>';
   if (it.kind === 'show' && it.status === 'watching') return `<span class="waiting">${it.season != null ? `S${it.season} · E${it.episode}` : 'Not started'}</span>`;
   if (it.kind === 'book' && it.status === 'reading') { const p = pct(it, myRev(it)); return p != null ? `<span class="waiting">${p}%</span>` : '<span></span>'; }
   const avg = avgFor(it.kind, it.id);
-  return avg != null ? starsEl(avg) : '<span class="stars unrated" style="--v:0%" role="img" aria-label="Lesa mafeesh rating" title="Lesa mafeesh rating">★★★★★</span>';
+  return avg != null ? starsEl(avg) : '<span class="stars unrated" style="--v:0%" role="img" aria-label="No rating yet" title="No rating yet">★★★★★</span>';
 }
 function bookmarks(it) {
   const out = [];
@@ -633,24 +629,33 @@ function onSearch() {
   }
   const kind = state.section, K = KINDS[kind];
   if (q.length < 2) { box.hidden = true; searchSeq++; return; }
+  /* one box: what we already have shows at once, things to add arrive underneath */
+  const ql = q.toLowerCase();
+  const ours = [...state.items[kind].values()].filter(m => hay(m).includes(ql))
+    .sort((a, b) => (b.details.title.toLowerCase().startsWith(ql)) - (a.details.title.toLowerCase().startsWith(ql))).slice(0, 4);
+  const oursHtml = ours.length ? `<div class="res-h label">On our list</div>` + ours.map(m => {
+    const thumb = art(kind, m.details, 'thumb');
+    return `<div class="res mine" data-open="${esc(m.id)}" data-kind="${kind}" role="button">${thumb ? `<img alt="" src="${esc(thumb)}">` : '<div class="ph"></div>'}<div class="info"><div class="t">${esc(m.details.title)}</div><div class="o">${esc(metaLine(m))}</div></div><span class="label where">${esc(K.tab[m.status])}</span></div>`;
+  }).join('') : '';
+  const seq = ++searchSeq;
+  box.hidden = false; box.innerHTML = oursHtml + `<div class="res-h label">Add</div><div class="res-note loading">Searching</div>`;
   searchT = setTimeout(async () => {
-    const seq = ++searchSeq;
-    box.hidden = false; box.innerHTML = '<div class="res-note loading">Searching</div>';
     try {
       /* "crash (2004)" narrows to that year; a bare number stays part of the title (Blade Runner 2049) */
       const ym = q.match(/^(.*\S)\s*\(((?:18|19|20)\d\d)\)$/);
-      const rs = (await SEARCH[kind](ym ? ym[1] : q, ym ? ym[2] : undefined)).slice(0, 8);
+      const rs = (await SEARCH[kind](ym ? ym[1] : q, ym ? ym[2] : undefined)).filter(r => !ours.some(m => m.id === r.id)).slice(0, 8);
       if (seq !== searchSeq) return;
       lastResults = new Map(rs.map(r => [r.id, r]));
-      if (!rs.length) { box.innerHTML = '<div class="res-note">Mala2nash 7aga. Maybe with the year, like crash (2004)?</div>'; return; }
-      box.innerHTML = rs.map(r => {
+      const head = oursHtml + (oursHtml ? '<div class="res-h label">Add</div>' : '');
+      if (!rs.length) { box.innerHTML = head + '<div class="res-note">Mala2nash 7aga. Maybe with the year, like crash (2004)?</div>'; return; }
+      box.innerHTML = head + rs.map(r => {
         const img = r.thumb ? `<img alt="" src="${esc(r.thumb)}">` : '<div class="ph"></div>';
         const acts = state.items[kind].has(r.id)
           ? `<button class="secondary" data-open="${esc(r.id)}" data-kind="${kind}">3andena ✓</button>`
           : K.adds.map((s, i) => `<button class="${i ? 'secondary' : 'primary'}" data-add="${esc(r.id)}" data-kind="${kind}" data-st="${s}">+ ${esc(K.tab[s])}</button>`).join('');
         return `<div class="res" data-res="${esc(r.id)}">${img}<div class="info"><div class="t">${esc(r.title)}<span class="y">${esc(r.year)}</span></div><div class="o">${esc(r.sub)}</div></div><div class="acts">${acts}</div></div>`;
       }).join('');
-    } catch (e) { if (seq === searchSeq) box.innerHTML = `<div class="res-note">${esc(e.message)}</div>`; }
+    } catch (e) { if (seq === searchSeq) box.innerHTML = oursHtml + `<div class="res-note">${esc(e.message)}</div>`; }
   }, 300);
 }
 
@@ -720,7 +725,7 @@ function renderItem() {
   const { kind, id } = state.route, K = KINDS[kind], el = $('#view-film');
   const it = state.items[kind].get(id);
   if (!it) {
-    el.innerHTML = `${back()}<div class="empty">${blocked(K.table) ? SETUP : '<strong>Not on your list</strong>It was removed, or the link is wrong.'}</div>`;
+    el.innerHTML = `${back()}<div class="empty">${blocked(K.table) ? SETUP : '<strong>Mesh 3andena</strong>It was removed, or the link is wrong.'}</div>`;
     return;
   }
   const d = it.details;
@@ -729,43 +734,52 @@ function renderItem() {
   const p = isCloud() ? partner() : null;
   const waiting = !isCloud() || others.length ? ''
     : `<article class="review placeholder"><p>${p ? `Mestanyeen ra2y ${esc(p.name)}…` : 'No other review yet.'}</p></article>`;
+  /* what we did with it comes first once we have started; before that, what it is about */
+  const started = !['watchlist', 'toread'].includes(it.status);
+  const long = (d.overview || '').length > 650;
+  const about = `<section class="about">
+      <div class="section-h label">About</div>
+      ${d.tagline ? `<p class="tagline">“${esc(d.tagline)}”</p>` : ''}
+      ${d.overview ? `<p class="overview${long ? ' long' : ''}" id="f-over">${esc(d.overview)}</p>${long ? '<button type="button" class="text-btn label more" id="f-more" aria-controls="f-over" aria-expanded="false">More ↓</button>' : ''}` : ''}
+      ${(d.cast || []).length ? `<p class="cast">Starring <b>${esc(d.cast.join(', '))}</b></p>` : ''}
+      <p class="links label">${outLinks(it)}</p>
+    </section>`;
+  /* reviews open once we have started it (or if one was already written) */
+  const reviewable = started || (mine && hasWords(mine)) || others.length || getDraft(it);
+  const diary = `${kind === 'book' ? marksSection(it) : ''}
+      ${reviewable ? `<div class="section-h label">${isCloud() ? 'Our reviews' : 'Your review'}</div>
+      <div class="reviews">
+        ${state.editing || getDraft(it) || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
+        ${others.map(r => reviewCard(it, r, false)).join('')}
+        ${waiting}
+      </div>` : ''}`;
 
   el.innerHTML = `${back()}
     <div class="film ${kind}">
       <div class="ticket">
         <div class="face-top">${artBox(kind, d, 'page', `${d.title} ${kind === 'book' ? 'cover' : 'poster'}`)}</div>
         <div class="face-bottom">
+          <div class="stub-row label"><span>${ticketLabel(it)}</span></div>
           <div class="toggle label n${K.statuses.length}" role="group" aria-label="Status">
             ${K.statuses.map(s => `<button data-status="${s}" class="${it.status === s ? 'on' : ''}" aria-pressed="${it.status === s}">${esc(K.tab[s])}</button>`).join('')}
           </div>
           ${kind === 'show' && it.status === 'watching' ? progressRow(it) : ''}
           ${it.status === K.done ? `<label class="field-row" for="f-date"><span class="label">${esc(K.doneOn)}</span><input type="date" id="f-date" value="${esc(it.date || '')}" max="${today()}"></label>` : ''}
-          <div class="field-row"><span class="label">Ticket</span><span class="v">${ticketLabel(it)}</span></div>
-          <button class="text-btn label danger remove" id="f-del">Remove ${esc(K.one)}</button>
         </div>
       </div>
       <div class="film-main">
         <div class="label kicker">${esc(kicker(it))}</div>
         <h1>${esc(d.title)}</h1>
         <p class="facts">${facts(it)}</p>
-        ${d.tagline ? `<p class="tagline">“${esc(d.tagline)}”</p>` : ''}
         ${genres ? `<div class="genres label">${genres}</div>` : ''}
-        ${d.overview ? `<p class="overview${d.overview.length > 650 ? ' long' : ''}" id="f-over">${esc(d.overview)}</p>${d.overview.length > 650 ? '<button type="button" class="text-btn label more" id="f-more" aria-controls="f-over" aria-expanded="false">More ↓</button>' : ''}` : ''}
-        ${(d.cast || []).length ? `<p class="cast">Starring <b>${esc(d.cast.join(', '))}</b></p>` : ''}
-        <p class="links label">${outLinks(it)}</p>
-        ${kind === 'book' ? marksSection(it) : ''}
-        <div class="section-h label">${isCloud() ? 'Our reviews' : 'Your review'}</div>
-        <div class="reviews">
-          ${state.editing || getDraft(it) || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
-          ${others.map(r => reviewCard(it, r, false)).join('')}
-          ${waiting}
-        </div>
+        ${started ? diary + about : about + diary}
+        <div class="page-end"><button class="text-btn label danger" id="f-del">Remove ${esc(K.one)} from our list</button></div>
       </div>
     </div>`;
 
   $$('[data-status]', el).forEach(b => b.onclick = () => setStatus(it, b.dataset.status));
   const date = $('#f-date', el);
-  if (date) date.onchange = () => saveItem({ ...it, date: date.value || today() }, 'Saved');
+  if (date) date.onchange = () => saveItem({ ...it, date: date.value || today() }, 'Et7afaz ✓');
   $('#f-del', el).onclick = () => removeItem(it);
   const more = $('#f-more', el);
   if (more) more.onclick = () => { $('#f-over').classList.remove('long'); more.remove(); };
@@ -818,7 +832,7 @@ function editorCard(it, mine) {
     </div>
     <textarea id="r-text" placeholder="El ra2y bsara7a…">${esc(text)}</textarea>
     <div class="editor-actions">
-      <button type="button" class="text-btn label" id="r-clear">No stars</button>
+      <button type="button" class="text-btn label" id="r-clear" hidden>Clear stars</button>
       <span>${has || draft ? `<button type="button" class="text-btn label" id="r-cancel">${draft ? 'Discard' : 'Cancel'}</button>&ensp;` : ''}<button type="button" class="primary" id="r-save">Save review</button></span>
     </div>
   </article>`;
@@ -832,6 +846,7 @@ function wireEditor(it, mine) {
     box.setAttribute('aria-valuenow', stars ?? 0);
     box.setAttribute('aria-valuetext', stars == null ? 'Not rated' : fmtStars(stars) + ' stars');
     $('#r-val').textContent = shown == null ? 'Kam negma?' : fmtStars(shown) + ' / 5';
+    $('#r-clear').hidden = stars == null;
   };
   const keep = () => { state.dirty = true; setDraft(it, { stars, review: text.value }); };
   const set = v => { stars = v; keep(); draw(); if (v != null) { box.classList.remove('pop'); void box.offsetWidth; box.classList.add('pop'); } };
@@ -864,7 +879,7 @@ function wireEditor(it, mine) {
       setDraft(it, null);
       state.editing = false; state.dirty = false;
       renderItem();
-      toast(hasWords(rev) ? 'Et7afaz ✓' : 'Review removed');
+      toast(hasWords(rev) ? 'Et7afaz ✓' : 'Etmasa7');
     } catch (e) { toast('Could not save: ' + (e.message || e)); btn.disabled = false; }
   };
 }
@@ -875,8 +890,8 @@ async function deleteReview(it) {
     await saveRev(it.kind, it.id, { stars: null, review: null });
     state.editing = false; state.dirty = false;
     renderItem();
-    toast('Review deleted', { label: 'Undo', run: async () => {
-      try { await saveRev(it.kind, it.id, before); if (state.route.v === 'item' && state.route.id === it.id) renderItem(); toast('Back ✓'); }
+    toast('Etmasa7 el ra2y', { label: 'Undo', run: async () => {
+      try { await saveRev(it.kind, it.id, before); if (state.route.v === 'item' && state.route.id === it.id) renderItem(); toast('Rege3 ✓'); }
       catch (e) { toast('Could not undo: ' + (e.message || e)); }
     } });
   } catch (e) { toast('Could not delete: ' + (e.message || e)); }
@@ -897,11 +912,11 @@ function wireProgress(it) {
   const s = $('#s-season'), e = $('#s-ep');
   s.onchange = () => {
     const season = s.value === '' ? null : Number(s.value);
-    saveItem({ ...state.items.show.get(it.id), season, episode: season == null ? null : 1 }, season == null ? 'Not started' : `Saved · S${season} E1`);
+    saveItem({ ...state.items.show.get(it.id), season, episode: season == null ? null : 1 }, season == null ? 'Tamam, lesa ma bada2nash' : `Et7afaz · S${season} E1`);
   };
   e.onchange = () => {
     const cur = state.items.show.get(it.id);
-    saveItem({ ...cur, episode: Number(e.value) }, `Saved · S${cur.season} E${e.value}`);
+    saveItem({ ...cur, episode: Number(e.value) }, `Et7afaz · S${cur.season} E${e.value}`);
   };
   $('#s-next').onclick = () => {
     const cur = state.items.show.get(it.id), nx = nextEp(cur);
@@ -936,7 +951,7 @@ function wireMarks(it) {
         if (page && state.items.book.get(it.id).status === 'toread') await setStatus(state.items.book.get(it.id), 'reading', true);
         const both = finished && await maybeFinishBook(it.id);
         renderItem();
-        toast(page == null ? 'Bookmark removed' : both ? '5alasnah!' : finished ? 'Finished ✓' : `Saved · page ${page}`);
+        toast(page == null ? 'Etmasa7' : both ? '5alasnah!' : finished ? '5alast ✓' : `Et7afaz · safha ${page}`);
       } catch (e) { toast('Could not save: ' + (e.message || e)); }
     };
     input.onchange = commit;
@@ -954,7 +969,7 @@ function wireMarks(it) {
       }
       state.dirty = false;
       renderItem();
-      toast(mine.finished ? 'Marked as not finished' : both ? '5alasnah!' : 'Finished ✓');
+      toast(mine.finished ? 'Tamam, lesa' : both ? '5alasnah!' : '5alast ✓');
     } catch (e) { toast('Could not save: ' + (e.message || e)); }
   };
 }
@@ -993,7 +1008,7 @@ async function setStatus(it, status, quiet) {
     followTab(it.kind, status);
     return;
   }
-  await saveItem(next, `Moved to ${K.tab[status]}`);
+  await saveItem(next, `Etna2al l ${K.tab[status]}`);
 }
 async function removeItem(it) {
   const K = KINDS[it.kind];
@@ -1023,8 +1038,7 @@ function renderNotes(opts = {}) {
   const f = state.noteFilter.trim().toLowerCase();
   const all = [...state.notes.values()].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   const list = f ? all.filter(n => (n.title + '\n' + n.body).toLowerCase().includes(f)) : all;
-  el.innerHTML = `<h1 class="sr-only">Notebook</h1>
-    <div class="programme"><div class="tabs"><span class="tab on">Notebook<sup>${all.length}</sup></span></div>
+  el.innerHTML = `<div class="programme"><h1 class="shelf-h">Notebook<sup>${all.length}</sup></h1>
       <button type="button" class="primary" data-act="note">+ New page</button></div>
     ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
         <h3${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}</h3>
@@ -1038,7 +1052,7 @@ let noteT = null, noteDraft = null, saving = Promise.resolve(), fresh = null;
 function renderNote() {
   const el = $('#view-note'), id = state.route.id, n = state.notes.get(id);
   if (!n) {
-    el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}<div class="empty">${blocked('notes') ? SETUP : '<strong>Page not found</strong>It was deleted, or the link is wrong.'}</div></div>`;
+    el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}<div class="empty">${blocked('notes') ? SETUP : '<strong>Mesh mawgooda</strong>It was deleted, or the link is wrong.'}</div></div>`;
     return;
   }
   el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}
@@ -1068,7 +1082,7 @@ function renderNote() {
       await state.store.remove('notes', { id });
       state.notes.delete(id); state.dirty = false;
       location.hash = '#/notes';
-      toast('Deleted');
+      toast('Etshalet');
     } catch (e) { toast('Could not remove: ' + (e.message || e)); }
   };
 }
@@ -1350,7 +1364,7 @@ function wire() {
       rows[n].scrollIntoView({ block: 'nearest' });
     } else if (e.key === 'Enter') {
       const row = rows.find(x => x.classList.contains('active')) || (rows.length === 1 ? rows[0] : null);
-      if (row) { e.preventDefault(); $('button', row).click(); }
+      if (row) { e.preventDefault(); (row.matches('[data-open]') ? row : $('button', row)).click(); }
     } else if (e.key === 'Escape') {
       e.preventDefault();
       if ($('#q').value) { $('#q').value = ''; onSearch(); } else $('#q').blur();
@@ -1385,9 +1399,8 @@ function wire() {
     if (e.key !== 'Escape') return;
     if (!$('#modal').hidden) closeModal(); else $('#results').hidden = true;
   });
-  $('#filter').oninput = e => { state.filter = e.target.value; render(); };
   $('#sort').onchange = e => { state.sort = e.target.value; render(); };
-  $('#btn-import').onclick = () => { if (state.section !== 'notes') openImport(state.section); };
+  $('#btn-import').onclick = () => { if (KINDS[state.section]) openImport(state.section); };
   window.addEventListener('hashchange', navigate);
   /* catch up with the other phone: when you come back to the app, when the connection returns, and every minute while it is open */
   const catchUp = () => { if (isCloud() && $('#modal').hidden && !document.hidden) refresh().catch(offline); };

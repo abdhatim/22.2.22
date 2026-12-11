@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Newsreader:opsz,wght@6..72,400..600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=9">
+<link rel="stylesheet" href="style.css?v=10">
 <script>
   (function () {
     var pref = 'auto';
@@ -38,15 +38,14 @@
     <div id="results" class="results" hidden></div>
   </div>
   <div class="actions">
-    <button id="btn-import" class="text-btn label">Import list</button>
     <a id="btn-me" class="seal" href="#/profile" aria-label="Your profile">·</a>
   </div>
 </header>
 <nav class="sections" aria-label="Sections">
-  <a href="#/" data-sec="film"><i aria-hidden="true"></i>Films</a>
-  <a href="#/shows" data-sec="show"><i aria-hidden="true"></i>Shows</a>
-  <a href="#/books" data-sec="book"><i aria-hidden="true"></i>Books</a>
-  <a href="#/notes" data-sec="notes"><i aria-hidden="true"></i>Notebook</a>
+  <a href="#/" data-sec="film"><i aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="4.5" width="17" height="15" rx="1.5"/><path d="M7.5 4.5v15M16.5 4.5v15M3.5 9.5h4M3.5 14.5h4M16.5 9.5h4M16.5 14.5h4"/></svg><span>Films</span></a>
+  <a href="#/shows" data-sec="show"><i aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="12.5" rx="1.5"/><path d="m8.5 3 3.5 4 3.5-4"/></svg><span>Shows</span></a>
+  <a href="#/books" data-sec="book"><i aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6.5C10 5 7 4.5 3.5 5v13.5c3.5-.5 6.5 0 8.5 1.5 2-1.5 5-2 8.5-1.5V5C17 4.5 14 5 12 6.5z"/><path d="M12 6.5V20"/></svg><span>Books</span></a>
+  <a href="#/notes" data-sec="notes"><i aria-hidden="true"></i><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="4.5" width="14" height="16.5" rx="1.5"/><path d="M9 3v3M12 3v3M15 3v3M8.5 11h7M8.5 15h5"/></svg><span>Notebook</span></a>
 </nav>
 <div class="perforation" aria-hidden="true"></div>
 <div id="banner" class="banner" hidden></div>
@@ -56,7 +55,6 @@
   <div class="programme">
     <div class="tabs" id="tabs"></div>
     <div class="tools">
-      <label class="tool" for="filter"><span class="label">Filter</span><input id="filter" type="search" placeholder="Title, cast, genre…" autocomplete="off"></label>
       <label class="tool" for="sort"><span class="label">Sort</span>
         <select id="sort">
           <option value="recent">Recently added</option>
@@ -70,6 +68,7 @@
   </div>
   <div id="grid" class="grid"></div>
   <div id="empty" class="empty" hidden></div>
+  <div class="list-foot"><button id="btn-import" class="text-btn label">Import from Notes</button></div>
 </main>
 
 <main id="view-film" class="view" hidden></main>
@@ -84,7 +83,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=9"></script>
-<script src="app.js?v=9"></script>
+<script src="config.js?v=10"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
