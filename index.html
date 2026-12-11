@@ -14,7 +14,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Bodoni+Moda:opsz,wght@6..96,400..700&family=Newsreader:opsz,wght@6..72,400..600&family=Barlow+Condensed:wght@500;600&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=6">
+<link rel="stylesheet" href="style.css?v=7">
 <script>
   (function () {
     var pref = 'auto';
@@ -37,26 +37,25 @@
     <div id="results" class="results" hidden></div>
   </div>
   <div class="actions">
-    <button id="btn-import" class="text-btn label">Men el Notes</button>
+    <button id="btn-import" class="text-btn label">Import list</button>
     <a id="btn-me" class="seal" href="#/profile" aria-label="Your profile">·</a>
   </div>
 </header>
 <nav class="sections" aria-label="Sections">
-  <a href="#/" data-sec="film"><i aria-hidden="true"></i>Aflam</a>
-  <a href="#/shows" data-sec="show"><i aria-hidden="true"></i>Mosalsalat</a>
-  <a href="#/books" data-sec="book"><i aria-hidden="true"></i>Kotob</a>
-  <a href="#/notes" data-sec="notes"><i aria-hidden="true"></i>Kashkool</a>
+  <a href="#/" data-sec="film"><i aria-hidden="true"></i>Films</a>
+  <a href="#/shows" data-sec="show"><i aria-hidden="true"></i>Shows</a>
+  <a href="#/books" data-sec="book"><i aria-hidden="true"></i>Books</a>
+  <a href="#/notes" data-sec="notes"><i aria-hidden="true"></i>Notebook</a>
 </nav>
 <div class="perforation" aria-hidden="true"></div>
 <div id="banner" class="banner" hidden></div>
-<div id="ask" class="ask" hidden></div>
 
 <main id="view-list" class="view">
-  <h1 class="sr-only" id="list-h">Aflam</h1>
+  <h1 class="sr-only" id="list-h">Films</h1>
   <div class="programme">
     <div class="tabs" id="tabs"></div>
     <div class="tools">
-      <label class="tool" for="filter"><span class="label">Filter</span><input id="filter" type="search" placeholder="Bendawar…" autocomplete="off"></label>
+      <label class="tool" for="filter"><span class="label">Filter</span><input id="filter" type="search" placeholder="Title, cast, genre…" autocomplete="off"></label>
       <label class="tool" for="sort"><span class="label">Sort</span>
         <select id="sort">
           <option value="recent">Recently added</option>
@@ -84,7 +83,7 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-<script src="config.js?v=6"></script>
-<script src="app.js?v=6"></script>
+<script src="config.js?v=7"></script>
+<script src="app.js?v=7"></script>
 </body>
 </html>

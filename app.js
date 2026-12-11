@@ -1,4 +1,4 @@
-/* 22.2.22 — a shared diary for two: films, shows, books and a kashkool of notes. No build step, no framework.
+/* 22.2.22 — a shared diary for two: films, shows, books and a shared notebook. No build step, no framework.
    Words: Franco-Egyptian where it makes the app feel like ours, English where a precise word matters (settings, errors).
    Lines that talk to one of you come in he/she forms; "we" lines need none. */
 (() => {
@@ -24,40 +24,40 @@ const KINDS = {
   film: {
     list: '#/', table: 'movies', rtable: 'reviews', key: 'tmdb_id', num: true, dateCol: 'watched_on',
     statuses: ['watched', 'watchlist'], done: 'watched', adds: ['watched', 'watchlist'],
-    tab: { watched: 'Etfaragna', watchlist: 'Hanetfarag' },
-    name: 'Aflam', search: 'hanetfarag 3ala eh?', one: 'film', many: 'aflam', the: 'el film', what: 'films',
-    doneOn: 'Etfaragna yom', sortDone: 'Date seen', example: 'Crash (2004)', sample: 'Interstellar&#10;Parasite (2019)&#10;The Notebook',
+    tab: { watched: 'Watched', watchlist: 'Watchlist' },
+    name: 'Films', search: 'hanetfarag 3ala eh?', one: 'film', many: 'films', what: 'films',
+    doneOn: 'Watched on', sortDone: 'Date seen', example: 'Crash (2004)', sample: 'Interstellar&#10;Parasite (2019)&#10;The Notebook',
     empty: {
-      watched: ['Lessa ma etfaragnash 3ala 7aga', 'Dawwaro fo2 3ala film, aw hato el list men el Notes.'],
-      watchlist: ['El list fadya', 'Dawwaro fo2 3ala film w 7otooh hena.'],
+      watched: ['Lessa ma etfaragnash 3ala 7aga', 'Our first ticket goes here.'],
+      watchlist: ['Nothing saved for later', 'For our next movie night.'],
     },
   },
   show: {
     list: '#/shows', table: 'shows', rtable: 'show_reviews', key: 'tmdb_id', num: true, dateCol: 'finished_on',
     statuses: ['watching', 'watched', 'watchlist'], done: 'watched', adds: ['watching', 'watchlist'],
-    tab: { watching: 'Bnetfarag', watched: '5alasnah', watchlist: 'Hanetfarag' },
-    name: 'Mosalsalat', search: 'hanetfarag 3ala mosalsal eh?', one: 'mosalsal', many: 'mosalsalat', the: 'el mosalsal', what: 'shows',
-    doneOn: '5alasnah yom', sortDone: 'Date finished', example: 'The Office (2005)', sample: 'Breaking Bad&#10;The Office (2005)&#10;Fleabag',
+    tab: { watching: 'Watching', watched: 'Watched', watchlist: 'Watchlist' },
+    name: 'Shows', search: 'hanetfarag 3ala mosalsal eh?', one: 'show', many: 'shows', what: 'shows',
+    doneOn: 'Finished on', sortDone: 'Date finished', example: 'The Office (2005)', sample: 'Breaking Bad&#10;The Office (2005)&#10;Fleabag',
     empty: {
-      watching: ['Mafeesh mosalsal shaghal', 'Dawwaro fo2 3ala mosalsal w ebda2o.'],
-      watched: ['Lessa ma 5alasnash 7aga', 'Awel ma ne5alas mosalsal hayzhar hena.'],
-      watchlist: ['El list fadya', 'Dawwaro fo2 3ala mosalsal w 7otooh hena.'],
+      watching: ['Between shows', 'Whatever we start next lives here.'],
+      watched: ['No finished shows yet', 'The ones we see through to the end.'],
+      watchlist: ['Nothing saved for later', 'Shows we want to start one day.'],
     },
   },
   book: {
     list: '#/books', table: 'books', rtable: 'book_reviews', key: 'book_id', num: false, dateCol: 'finished_on',
     statuses: ['reading', 'read', 'toread'], done: 'read', adds: ['reading', 'toread'],
-    tab: { reading: 'Bne2ra', read: '2areenah', toread: 'Hane2rah' },
-    name: 'Kotob', search: 'hane2ra eh?', one: 'ketab', many: 'kotob', the: 'el ketab', what: 'books',
-    doneOn: '2areenah yom', sortDone: 'Date finished', example: 'Normal People (2018)', sample: 'Normal People&#10;The Secret History (1992)&#10;Palace Walk',
+    tab: { reading: 'Reading', read: 'Read', toread: 'To read' },
+    name: 'Books', search: 'hane2ra eh?', one: 'book', many: 'books', what: 'books',
+    doneOn: 'Finished on', sortDone: 'Date finished', example: 'Normal People (2018)', sample: 'Normal People&#10;The Secret History (1992)&#10;Palace Walk',
     empty: {
-      reading: ['Ma7adesh bye2ra 7aga', 'Dawwaro fo2 3ala ketab w ebda2o.'],
-      read: ['Lessa ma 2arenash 7aga', 'Awel ma ne5alas ketab hayzhar hena.'],
-      toread: ['El raff fady', 'Dawwaro fo2 3ala ketab w 7otooh hena.'],
+      reading: ['Between books', 'Whatever we pick up next lives here.'],
+      read: ['No finished books yet', 'Once we have both finished one, it moves here.'],
+      toread: ['The shelf is empty', 'Books we want to get to.'],
     },
   },
 };
-const SETUP = '<strong>Khatwa wa7da kaman</strong>Mosalsalat, kotob and the kashkool need one more step: open Supabase, go to SQL Editor, paste <b>supabase-v2.sql</b> from the repo and press Run. Then refresh this page.';
+const SETUP = '<strong>One more step</strong>Shows, books and the notebook need one more step: open Supabase, go to SQL Editor, paste <b>supabase-v2.sql</b> from the repo and press Run. Then refresh this page.';
 
 const state = {
   items: { film: new Map(), show: new Map(), book: new Map() },
@@ -70,9 +70,7 @@ const state = {
   route: null, navigated: false, scroll: {}, editing: false, dirty: false,
 };
 
-/* ---------- he / she ---------- */
-const gx = (p, he, she, other = he) => p === 'he' ? he : p === 'she' ? she : other;
-const pronounOf = id => id === state.me.id ? state.me.pronoun : (state.people.get(id) || {}).pronoun;
+/* ---------- the other one of you ---------- */
 function partner() {
   for (const [id, p] of state.people) if (id !== state.me.id && p.name) return { id, ...p };
   return null;
@@ -203,10 +201,10 @@ const LS = 'ourmovies.v1';
 const CASCADE = { movies: ['reviews', 'tmdb_id'], shows: ['show_reviews', 'tmdb_id'], books: ['book_reviews', 'book_id'] };
 const localStore = {
   kind: 'local',
-  data: { movies: [], reviews: [], me_name: null, me_pronoun: null },
+  data: { movies: [], reviews: [], me_name: null },
   async init() {
     try { this.data = { ...this.data, ...(JSON.parse(localStorage.getItem(LS)) || {}) }; } catch (e) { /* first run */ }
-    state.me = { id: 'me', name: this.data.me_name || 'You', pronoun: this.data.me_pronoun || null };
+    state.me = { id: 'me', name: this.data.me_name || 'You' };
   },
   persist() { try { localStorage.setItem(LS, JSON.stringify(this.data)); } catch (e) { /* storage blocked */ } },
   async select(table) { return (this.data[table] || []).map(r => ({ ...r })); },
@@ -228,7 +226,6 @@ const localStore = {
     for (const t of ['reviews', 'show_reviews', 'book_reviews']) (this.data[t] || []).forEach(r => { if (r.user_id === 'me') r.user_name = name; });
     this.persist();
   },
-  async setPronoun(p) { this.data.me_pronoun = p; this.persist(); },
 };
 
 /* ---------- storage: Supabase (shared) ---------- */
@@ -245,7 +242,7 @@ const cloudStore = {
   setUser(u) {
     state.user = u;
     const md = u.user_metadata || {};
-    state.me = { id: u.id, name: md.name || (u.email || 'me').split('@')[0], pronoun: md.pronoun || null };
+    state.me = { id: u.id, name: md.name || (u.email || 'me').split('@')[0] };
   },
   async select(table) {
     const { data, error } = await sb.from(table).select('*');
@@ -269,13 +266,7 @@ const cloudStore = {
       const r = await sb.from(t).update({ user_name: name }).eq('user_id', state.me.id);
       if (r.error) throw r.error;
     }
-    if (!state.missing.has('profiles')) await this.upsert('profiles', { user_id: state.me.id, name, pronoun: state.me.pronoun, updated_at: nowISO() }, ['user_id']);
-  },
-  async setPronoun(p) {
-    const { data, error } = await sb.auth.updateUser({ data: { pronoun: p } });
-    if (error) throw error;
-    state.user = data.user;
-    if (!state.missing.has('profiles')) await this.upsert('profiles', { user_id: state.me.id, name: state.me.name, pronoun: p, updated_at: nowISO() }, ['user_id']);
+    if (!state.missing.has('profiles')) await this.upsert('profiles', { user_id: state.me.id, name, updated_at: nowISO() }, ['user_id']);
   },
   async updateEmail(email) {
     const { data, error } = await sb.auth.updateUser({ email });
@@ -312,7 +303,7 @@ const fmtWhen = d => {
   if (!d) return '';
   const t = asDate(d), sameDay = t.toDateString() === new Date().toDateString();
   const time = t.toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' });
-  return sameDay ? `enaharda ${time}` : `${t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
+  return sameDay ? `today ${time}` : `${t.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}, ${time}`;
 };
 const initial = name => ([...String(name || '?').trim()][0] || '?').toUpperCase();
 const isCloud = () => state.store && state.store.kind === 'cloud';
@@ -363,20 +354,18 @@ async function refresh() {
   state.notes = new Map((T.notes || []).map(n => [n.id, { ...n, title: n.title || '', body: n.body || '' }]));
 
   state.people = new Map();
-  for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) if (r.user_name && !state.people.has(r.user_id)) state.people.set(r.user_id, { name: r.user_name, pronoun: null });
-  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', pronoun: p.pronoun || null });
+  for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) if (r.user_name && !state.people.has(r.user_id)) state.people.set(r.user_id, { name: r.user_name });
+  for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '' });
   const mineP = (T.profiles || []).find(p => p.user_id === state.me.id);
-  if (!state.me.pronoun && mineP && mineP.pronoun) state.me.pronoun = mineP.pronoun;
-  state.people.set(state.me.id, { name: state.me.name, pronoun: state.me.pronoun });
-  if (isCloud() && !state.missing.has('profiles') && (!mineP || mineP.name !== state.me.name || (mineP.pronoun || null) !== (state.me.pronoun || null))) {
-    state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, pronoun: state.me.pronoun, updated_at: nowISO() }, ['user_id']).catch(() => {});
+  state.people.set(state.me.id, { name: state.me.name });
+  if (isCloud() && !state.missing.has('profiles') && (!mineP || mineP.name !== state.me.name)) {
+    state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, updated_at: nowISO() }, ['user_id']).catch(() => {});
   }
   computeTickets();
   paint();
 }
 function paint() {
   const r = state.route; if (!r) return;
-  updateAsk();
   if (r.v === 'list') render();
   else if (r.v === 'item' && !state.dirty) renderItem();
   else if (r.v === 'notes') renderNotes();
@@ -403,7 +392,6 @@ function route() {
   state.route = r;
   if (r.kind) state.section = r.kind; else if (r.v === 'notes' || r.v === 'note') state.section = 'notes';
   chrome();
-  updateAsk();
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
@@ -419,7 +407,7 @@ function goBack() {
   const r = state.route;
   location.hash = r.v === 'note' ? '#/notes' : r.kind ? KINDS[r.kind].list : state.section === 'notes' ? '#/notes' : KINDS[state.section].list;
 }
-const back = (text = '← El list') => `<button class="back label" data-back>${text}</button>`;
+const back = (text = '← Back to the list') => `<button class="back label" data-back>${text}</button>`;
 
 /* the masthead follows the section you are in */
 function chrome() {
@@ -434,32 +422,12 @@ function chrome() {
   searchSeq++;
   const q = $('#q');
   q.value = ''; state.noteFilter = '';
-  q.placeholder = media ? KINDS[sec].search : 'Bendawar fel kashkool…';
+  q.placeholder = media ? KINDS[sec].search : 'Search the notebook';
   $('#btn-import').classList.toggle('ghost', !media);
   $('#btn-import').tabIndex = media ? 0 : -1;
   $('#btn-import').setAttribute('aria-hidden', String(!media));
   state.filter = ''; $('#filter').value = '';
   if (media) $('#sort option[value="watched"]').textContent = KINDS[sec].sortDone;
-}
-
-/* ---------- pronoun ask (once) ---------- */
-function updateAsk() {
-  const box = $('#ask');
-  const show = state.me && !state.me.pronoun && state.route && state.route.v !== 'profile';
-  box.hidden = !show;
-  if (show && !box.innerHTML) box.innerHTML = `<span class="q">Nkalmak walla nkalmek?</span>
-    <button type="button" class="secondary" data-pron="he">Nkalmak · he</button>
-    <button type="button" class="secondary" data-pron="she">Nkalmek · she</button>`;
-}
-async function setPronoun(p) {
-  try {
-    await state.store.setPronoun(p);
-    state.me.pronoun = p;
-    state.people.set(state.me.id, { name: state.me.name, pronoun: p });
-    updateAsk();
-    toast(gx(p, 'Tamam, hankalmak keda', 'Tamam, hankalmek keda'));
-    if (state.route.v === 'profile') renderProfile(); else paint();
-  } catch (e) { toast('Could not save: ' + (e.message || e)); }
 }
 
 /* ---------- list ---------- */
@@ -495,7 +463,7 @@ function render(opts = {}) {
   if (blocked(K.table)) { empty.innerHTML = SETUP; return; }
   const [title, line] = K.empty[state.tab[kind]];
   empty.innerHTML = f
-    ? `<strong>Mafeesh 7aga keda</strong>Mafeesh 7aga hena feha “${esc(state.filter.trim())}”.`
+    ? `<strong>No matches</strong>Nothing in this list matches “${esc(state.filter.trim())}”.`
     : `<strong>${esc(title)}</strong>${esc(line)}`;
 }
 
@@ -506,11 +474,11 @@ function metaLine(it) {
   return [d.year, (d.director || [])[0]].filter(Boolean).join(' · ');
 }
 function stubRight(it) {
-  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Lessa</span>';
-  if (it.kind === 'show' && it.status === 'watching') return `<span class="waiting">${it.season != null ? `S${it.season} · E${it.episode}` : 'Lessa'}</span>`;
+  if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Not yet</span>';
+  if (it.kind === 'show' && it.status === 'watching') return `<span class="waiting">${it.season != null ? `S${it.season} · E${it.episode}` : 'Not started'}</span>`;
   if (it.kind === 'book' && it.status === 'reading') { const p = pct(it, myRev(it)); return p != null ? `<span class="waiting">${p}%</span>` : '<span></span>'; }
   const avg = avgFor(it.kind, it.id);
-  return avg != null ? starsEl(avg) : '<span>Bala negoom</span>';
+  return avg != null ? starsEl(avg) : '<span>No stars</span>';
 }
 function bookmarks(it) {
   const out = [];
@@ -540,7 +508,7 @@ async function addItem(kind, id, status, doc) {
   const K = KINDS[kind];
   if (state.items[kind].has(id)) { location.hash = itemHref(state.items[kind].get(id)); return; }
   if (blocked(K.table)) { toast('Run supabase-v2.sql in Supabase first'); return; }
-  toast('Sanya…');
+  toast('Adding…');
   try {
     const details = await DETAILS[kind](id, doc || (lastResults.get(id) || {}).doc);
     const it = { kind, id, status, details, date: status === K.done ? today() : null, created_at: nowISO(), season: null, episode: null };
@@ -549,7 +517,7 @@ async function addItem(kind, id, status, doc) {
     computeTickets();
     followTab(kind, status);
     if (state.route.v !== 'list' || state.section !== kind) location.hash = K.list; else render();
-    toast(`${details.title} 3andena dlwa2ty`);
+    toast(`Added ${details.title}`);
   } catch (e) { toast('Could not add: ' + (e.message || e)); }
 }
 
@@ -567,12 +535,12 @@ function onSearch() {
   if (q.length < 2) { box.hidden = true; searchSeq++; return; }
   searchT = setTimeout(async () => {
     const seq = ++searchSeq;
-    box.hidden = false; box.innerHTML = '<div class="res-note">Bendawar…</div>';
+    box.hidden = false; box.innerHTML = '<div class="res-note">Searching…</div>';
     try {
       const rs = (await SEARCH[kind](q)).slice(0, 8);
       if (seq !== searchSeq) return;
       lastResults = new Map(rs.map(r => [r.id, r]));
-      if (!rs.length) { box.innerHTML = '<div class="res-note">Mala2nash 7aga. Garrabo spelling tany, aw zawdo el sana.</div>'; return; }
+      if (!rs.length) { box.innerHTML = '<div class="res-note">Couldn’t find that one. Maybe a different spelling, or the year?</div>'; return; }
       box.innerHTML = rs.map(r => {
         const img = r.thumb ? `<img alt="" src="${esc(r.thumb)}">` : '<div class="ph"></div>';
         const acts = state.items[kind].has(r.id)
@@ -586,12 +554,11 @@ function onSearch() {
 
 /* ---------- item page (film, show or book) ---------- */
 function kicker(it) {
-  const K = KINDS[it.kind], added = it.created_at ? ` men ${fmtLong(it.created_at)}` : '';
-  if (it.status === 'watchlist') return '3al list' + added;
-  if (it.status === 'toread') return '3al raff' + added;
-  if (it.kind === 'film') return 'Etfaragna 3aleh sawa' + (it.date ? ` · ${fmtLong(it.date)}` : '');
-  if (it.status === 'watching') return 'Bnetfarag 3aleh' + (it.season != null ? ` · wa2fen 3and S${it.season} E${it.episode}` : '');
-  if (it.status === 'reading') return 'Bne2rah';
+  const K = KINDS[it.kind], added = it.created_at ? ` since ${fmtLong(it.created_at)}` : '';
+  if (it.status === 'watchlist' || it.status === 'toread') return 'On the list' + added;
+  if (it.kind === 'film') return 'Watched together' + (it.date ? ` · ${fmtLong(it.date)}` : '');
+  if (it.status === 'watching') return 'Watching' + (it.season != null ? ` · at S${it.season} E${it.episode}` : '');
+  if (it.status === 'reading') return 'Reading';
   return K.tab[it.status] + (it.date ? ` · ${fmtLong(it.date)}` : '');
 }
 function facts(it) {
@@ -609,12 +576,12 @@ function facts(it) {
 function progressRow(it) {
   const seasons = (it.details.seasons || []).length ? it.details.seasons : [{ n: it.season || 1, eps: Math.max(30, it.episode || 0) }];
   const cur = seasons.find(s => s.n === it.season);
-  const sOpts = `<option value="">—</option>` + seasons.map(s => `<option value="${s.n}"${s.n === it.season ? ' selected' : ''}>Mawsem ${s.n}</option>`).join('');
-  const eOpts = cur ? Array.from({ length: cur.eps }, (_, i) => `<option value="${i + 1}"${i + 1 === it.episode ? ' selected' : ''}>7al2a ${i + 1}</option>`).join('') : '<option value="">—</option>';
+  const sOpts = `<option value="">—</option>` + seasons.map(s => `<option value="${s.n}"${s.n === it.season ? ' selected' : ''}>Season ${s.n}</option>`).join('');
+  const eOpts = cur ? Array.from({ length: cur.eps }, (_, i) => `<option value="${i + 1}"${i + 1 === it.episode ? ' selected' : ''}>Episode ${i + 1}</option>`).join('') : '<option value="">—</option>';
   return `<div class="prog">
-      <span class="label">Wa2fen 3and</span>
-      <div class="ep"><select id="s-season" class="sel" aria-label="Mawsem (season)">${sOpts}</select><select id="s-ep" class="sel" aria-label="7al2a (episode)"${cur ? '' : ' disabled'}>${eOpts}</select></div>
-      <button type="button" class="secondary" id="s-next">${it.season == null ? 'Bada2na · 7al2a 1' : '+1 7al2a'}</button>
+      <span class="label">Where we stopped</span>
+      <div class="ep"><select id="s-season" class="sel" aria-label="Season">${sOpts}</select><select id="s-ep" class="sel" aria-label="Episode"${cur ? '' : ' disabled'}>${eOpts}</select></div>
+      <button type="button" class="secondary" id="s-next">${it.season == null ? 'Start · Episode 1' : '+1 episode'}</button>
     </div>`;
 }
 function marksSection(it) {
@@ -623,19 +590,19 @@ function marksSection(it) {
   const theirs = p ? revsFor('book', it.id).find(r => r.user_id === p.id) : null;
   let other = '';
   if (p) {
-    const pr = p.pronoun, nm = esc(p.name);
-    const line = !theirs || (theirs.page == null && !theirs.finished) ? gx(pr, `${nm} lessa ma bada2sh`, `${nm} lessa ma bada2etsh`)
-      : theirs.finished ? gx(pr, `${nm} 5alaso ✓`, `${nm} 5alaseto ✓`)
-      : gx(pr, `${nm} wesel l safha ${theirs.page}`, `${nm} weslet l safha ${theirs.page}`) + (pages ? ` men ${pages}` : '');
+    const nm = esc(p.name);
+    const line = !theirs || (theirs.page == null && !theirs.finished) ? `${nm} hasn't started`
+      : theirs.finished ? `${nm} finished ✓`
+      : `${nm} is on page ${theirs.page}` + (pages ? ` of ${pages}` : '');
     other = `<div class="mark"><span class="seal" aria-hidden="true">${esc(initial(p.name))}</span><div class="mk"><div class="mk-line">${line}</div>${bar(pct(it, theirs))}</div></div>`;
   }
-  const meLine = mine.finished ? '<span>5alasto ✓</span>'
-    : `<label for="b-page">Wselt l safha</label><input id="b-page" type="number" inputmode="numeric" min="0"${pages ? ` max="${pages}"` : ''} value="${mine.page ?? ''}" placeholder="0">${pages ? `<span>men ${pages}</span>` : ''}`;
-  return `<div class="section-h label">Wa2fen fen</div>
+  const meLine = mine.finished ? '<span>Finished ✓</span>'
+    : `<label for="b-page">I'm on page</label><input id="b-page" type="number" inputmode="numeric" min="0"${pages ? ` max="${pages}"` : ''} value="${mine.page ?? ''}" placeholder="0">${pages ? `<span>of ${pages}</span>` : ''}`;
+  return `<div class="section-h label">Where we are</div>
     <div class="marks">
       <div class="mark me"><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span>
         <div class="mk"><div class="mk-line">${meLine}</div>${bar(pct(it, mine))}</div>
-        <button type="button" class="text-btn label" id="b-done">${mine.finished ? 'Ta3deel' : '5alasto'}</button></div>
+        <button type="button" class="text-btn label" id="b-done">${mine.finished ? 'Not yet' : 'Finished'}</button></div>
       ${other}
     </div>`;
 }
@@ -643,7 +610,7 @@ function renderItem() {
   const { kind, id } = state.route, K = KINDS[kind], el = $('#view-film');
   const it = state.items[kind].get(id);
   if (!it) {
-    el.innerHTML = `${back()}<div class="empty">${blocked(K.table) ? SETUP : '<strong>Mesh 3andena</strong>Etshal, aw el link ghalat.'}</div>`;
+    el.innerHTML = `${back()}<div class="empty">${blocked(K.table) ? SETUP : '<strong>Not on your list</strong>It was removed, or the link is wrong.'}</div>`;
     return;
   }
   const d = it.details;
@@ -651,7 +618,7 @@ function renderItem() {
   const genres = [...(d.genres || []).map(g => `<span>${esc(g)}</span>`), d.tmdb_rating ? `<span>TMDB ${esc(d.tmdb_rating)}</span>` : ''].join('');
   const p = isCloud() ? partner() : null;
   const waiting = !isCloud() || others.length ? ''
-    : `<article class="review placeholder"><p>${p ? esc(gx(p.pronoun, `${p.name} lessa ma2alsh ra2yo`, `${p.name} lessa ma2aletsh ra2yaha`, `Mestanyeen ra2y ${p.name}`)) : 'Lessa mafeesh ra2y tany.'}</p></article>`;
+    : `<article class="review placeholder"><p>${p ? `Waiting for ${esc(p.name)}'s review` : 'No other review yet.'}</p></article>`;
 
   el.innerHTML = `${back()}
     <div class="film ${kind}">
@@ -663,8 +630,8 @@ function renderItem() {
           </div>
           ${kind === 'show' && it.status === 'watching' ? progressRow(it) : ''}
           ${it.status === K.done ? `<label class="field-row" for="f-date"><span class="label">${esc(K.doneOn)}</span><input type="date" id="f-date" value="${esc(it.date || '')}" max="${today()}"></label>` : ''}
-          <div class="field-row"><span class="label">Tazkara</span><span class="v">${ticketLabel(it)}</span></div>
-          <button class="text-btn label danger remove" id="f-del">Nesheel ${esc(K.the)}</button>
+          <div class="field-row"><span class="label">Ticket</span><span class="v">${ticketLabel(it)}</span></div>
+          <button class="text-btn label danger remove" id="f-del">Remove ${esc(K.one)}</button>
         </div>
       </div>
       <div class="film-main">
@@ -673,10 +640,10 @@ function renderItem() {
         <p class="facts">${facts(it)}</p>
         ${d.tagline ? `<p class="tagline">“${esc(d.tagline)}”</p>` : ''}
         ${genres ? `<div class="genres label">${genres}</div>` : ''}
-        ${d.overview ? `<p class="overview${d.overview.length > 650 ? ' long' : ''}" id="f-over">${esc(d.overview)}</p>${d.overview.length > 650 ? '<button type="button" class="text-btn label more" id="f-more" aria-controls="f-over" aria-expanded="false">Kaman ↓</button>' : ''}` : ''}
+        ${d.overview ? `<p class="overview${d.overview.length > 650 ? ' long' : ''}" id="f-over">${esc(d.overview)}</p>${d.overview.length > 650 ? '<button type="button" class="text-btn label more" id="f-more" aria-controls="f-over" aria-expanded="false">More ↓</button>' : ''}` : ''}
         ${(d.cast || []).length ? `<p class="cast">Starring <b>${esc(d.cast.join(', '))}</b></p>` : ''}
         ${kind === 'book' ? marksSection(it) : ''}
-        <div class="section-h label">${isCloud() ? 'Ra2yna' : 'Ra2yi'}</div>
+        <div class="section-h label">${isCloud() ? 'Our reviews' : 'Your review'}</div>
         <div class="reviews">
           ${state.editing || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
           ${others.map(r => reviewCard(it, r, false)).join('')}
@@ -687,7 +654,7 @@ function renderItem() {
 
   $$('[data-status]', el).forEach(b => b.onclick = () => setStatus(it, b.dataset.status));
   const date = $('#f-date', el);
-  if (date) date.onchange = () => saveItem({ ...it, date: date.value || today() }, 'Et7afaz');
+  if (date) date.onchange = () => saveItem({ ...it, date: date.value || today() }, 'Saved');
   $('#f-del', el).onclick = () => removeItem(it);
   const more = $('#f-more', el);
   if (more) more.onclick = () => { $('#f-over').classList.remove('long'); more.remove(); };
@@ -716,11 +683,11 @@ async function freshen(it) {
 
 function reviewCard(it, r, isMine) {
   const name = isMine ? state.me.name : (r.user_name || 'Them');
-  const none = isMine ? 'Ekteft bel negoom.' : gx(pronounOf(r.user_id), 'Ektafa bel negoom.', 'Ektafet bel negoom.', 'Negoom bas.');
+  const none = 'Stars only.';
   return `<article class="review">
     <header><span class="seal" aria-hidden="true">${esc(initial(name))}</span><span class="who">${esc(name)}</span>${r.stars != null ? starsEl(r.stars) : ''}</header>
     ${r.review ? `<p>${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
-    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<button class="text-btn label" id="r-edit">Ta3deel</button>' : ''}</footer>
+    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<button class="text-btn label" id="r-edit">Edit</button>' : ''}</footer>
   </article>`;
 }
 function editorCard(it, mine) {
@@ -731,10 +698,10 @@ function editorCard(it, mine) {
       <button type="button" class="rate-in" id="r-stars" role="slider" aria-label="Your rating, in half stars" aria-valuemin="0" aria-valuemax="5"></button>
       <span class="val label" id="r-val"></span>
     </div>
-    <textarea id="r-text" placeholder="${esc(gx(state.me.pronoun, '2ool ra2yak bsara7a…', '2ooly ra2yek bsara7a…', 'Bsara7a…'))}">${esc((mine && mine.review) || '')}</textarea>
+    <textarea id="r-text" placeholder="El ra2y bsara7a…">${esc((mine && mine.review) || '')}</textarea>
     <div class="editor-actions">
-      <button type="button" class="text-btn label" id="r-clear">Men gheir negoom</button>
-      <span>${has ? '<button type="button" class="text-btn label" id="r-cancel">Balash</button>&ensp;' : ''}<button type="button" class="primary" id="r-save">Tamam</button></span>
+      <button type="button" class="text-btn label" id="r-clear">No stars</button>
+      <span>${has ? '<button type="button" class="text-btn label" id="r-cancel">Cancel</button>&ensp;' : ''}<button type="button" class="primary" id="r-save">Save review</button></span>
     </div>
   </article>`;
 }
@@ -745,7 +712,7 @@ function wireEditor(it, mine) {
     box.innerHTML = starsEl(stars);
     box.setAttribute('aria-valuenow', stars ?? 0);
     box.setAttribute('aria-valuetext', stars == null ? 'Not rated' : fmtStars(stars) + ' stars');
-    $('#r-val').textContent = stars == null ? 'Kam negma?' : fmtStars(stars) + ' / 5';
+    $('#r-val').textContent = stars == null ? 'How many stars?' : fmtStars(stars) + ' / 5';
   };
   draw();
   box.onclick = e => {
@@ -770,7 +737,7 @@ function wireEditor(it, mine) {
       const rev = await saveRev(it.kind, it.id, { stars, review: $('#r-text').value.trim() || null });
       state.editing = false; state.dirty = false;
       renderItem();
-      toast(hasWords(rev) ? 'Et7afaz' : 'Etmasa7');
+      toast(hasWords(rev) ? 'Review saved' : 'Review removed');
     } catch (e) { toast('Could not save: ' + (e.message || e)); btn.disabled = false; }
   };
 }
@@ -790,15 +757,15 @@ function wireProgress(it) {
   const s = $('#s-season'), e = $('#s-ep');
   s.onchange = () => {
     const season = s.value === '' ? null : Number(s.value);
-    saveItem({ ...state.items.show.get(it.id), season, episode: season == null ? null : 1 }, season == null ? 'Lessa ma bada2nash' : `Wa2fen 3and S${season} · E1`);
+    saveItem({ ...state.items.show.get(it.id), season, episode: season == null ? null : 1 }, season == null ? 'Not started' : `Saved · S${season} E1`);
   };
   e.onchange = () => {
     const cur = state.items.show.get(it.id);
-    saveItem({ ...cur, episode: Number(e.value) }, `Wa2fen 3and S${cur.season} · E${e.value}`);
+    saveItem({ ...cur, episode: Number(e.value) }, `Saved · S${cur.season} E${e.value}`);
   };
   $('#s-next').onclick = () => {
     const cur = state.items.show.get(it.id), nx = nextEp(cur);
-    if (nx) saveItem({ ...cur, ...nx }, `Wa2fen 3and S${nx.season} · E${nx.episode}`);
+    if (nx) saveItem({ ...cur, ...nx }, `Saved · S${nx.season} E${nx.episode}`);
     else saveItem({ ...cur, status: 'watched', date: today() }, '5alasnah el mosalsal!');
   };
 }
@@ -829,7 +796,7 @@ function wireMarks(it) {
         if (page && state.items.book.get(it.id).status === 'toread') await setStatus(state.items.book.get(it.id), 'reading', true);
         if (finished) await maybeFinishBook(it.id);
         renderItem();
-        toast(page == null ? 'Etmasa7' : finished ? '5alasto ✓' : `Et7afaz · safha ${page}`);
+        toast(page == null ? 'Bookmark removed' : finished ? 'Finished ✓' : `Saved · page ${page}`);
       } catch (e) { toast('Could not save: ' + (e.message || e)); }
     };
     input.onchange = commit;
@@ -846,11 +813,11 @@ function wireMarks(it) {
       }
       state.dirty = false;
       renderItem();
-      toast(mine.finished ? 'Tamam' : '5alasto ✓');
+      toast(mine.finished ? 'Marked as not finished' : 'Finished ✓');
     } catch (e) { toast('Could not save: ' + (e.message || e)); }
   };
 }
-/* when everyone who has the book has finished it, it moves to 2areenah by itself */
+/* when everyone who has the book has finished it, it moves to Read by itself */
 async function maybeFinishBook(id) {
   const it = state.items.book.get(id);
   if (!it || it.status === 'read') return;
@@ -882,12 +849,12 @@ async function setStatus(it, status, quiet) {
     followTab(it.kind, status);
     return;
   }
-  await saveItem(next, `Etna2al l ${K.tab[status]}`);
+  await saveItem(next, `Moved to ${K.tab[status]}`);
 }
 async function removeItem(it) {
   const K = KINDS[it.kind];
-  const extra = it.kind === 'book' ? 'Ra2yna w el bookmarks hayetmes7o ma3ah.' : 'Ra2yna 3aleh hayetmese7 ma3ah.';
-  if (!confirm(`Nesheel ${it.details.title}? ${extra}`)) return;
+  const extra = it.kind === 'book' ? 'Its reviews and bookmarks are deleted too.' : 'Its reviews are deleted too.';
+  if (!confirm(`Remove ${it.details.title}? ${extra}`)) return;
   try {
     await state.store.remove(K.table, { [K.key]: keyVal(it.kind, it.id) });
     state.items[it.kind].delete(it.id);
@@ -895,48 +862,47 @@ async function removeItem(it) {
     computeTickets();
     state.dirty = false;
     location.hash = K.list;
-    toast('Etshal');
+    toast('Removed');
   } catch (e) { toast('Could not remove: ' + (e.message || e)); }
 }
 
-/* ---------- the kashkool (shared notes) ---------- */
+/* ---------- the notebook (shared notes) ---------- */
 const preview = s => String(s || '').trim().slice(0, 280);
 function editedLine(n) {
   if (!n.updated_at) return '';
-  if (n.updated_by === state.me.id) return `3adelt feha · ${fmtWhen(n.updated_at)}`;
-  const name = n.updated_by_name || 'Them';
-  return `${gx(pronounOf(n.updated_by), `${name} 3adel feha`, `${name} 3adelet feha`)} · ${fmtWhen(n.updated_at)}`;
+  const who = n.updated_by === state.me.id ? 'you' : n.updated_by_name || 'them';
+  return `Edited by ${who} · ${fmtWhen(n.updated_at)}`;
 }
 function renderNotes() {
   const el = $('#view-notes');
-  if (blocked('notes')) { el.innerHTML = `<h1 class="sr-only">Kashkool</h1><div class="empty">${SETUP}</div>`; return; }
+  if (blocked('notes')) { el.innerHTML = `<h1 class="sr-only">Notebook</h1><div class="empty">${SETUP}</div>`; return; }
   const f = state.noteFilter.trim().toLowerCase();
   const all = [...state.notes.values()].sort((a, b) => String(b.updated_at || '').localeCompare(String(a.updated_at || '')));
   const list = f ? all.filter(n => (n.title + '\n' + n.body).toLowerCase().includes(f)) : all;
-  el.innerHTML = `<h1 class="sr-only">Kashkool</h1>
-    <div class="programme"><div class="tabs"><span class="tab on">Kashkool<sup>${all.length}</sup></span></div>
-      <button type="button" class="primary" data-act="note">+ Wara2a gdeeda</button></div>
+  el.innerHTML = `<h1 class="sr-only">Notebook</h1>
+    <div class="programme"><div class="tabs"><span class="tab on">Notebook<sup>${all.length}</sup></span></div>
+      <button type="button" class="primary" data-act="note">+ New page</button></div>
     ${list.length ? `<div class="notes">${list.map((n, i) => `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
-        <h3${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Men gheir 3enwan')}</h3>
+        <h3${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}</h3>
         <p>${esc(preview(n.body))}</p>
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
       </a>`).join('')}</div>`
-    : `<div class="empty">${f ? `<strong>Mafeesh 7aga keda</strong>Mafeesh wara2a feha “${esc(state.noteFilter.trim())}”.` : '<strong>El kashkool fady</strong>Lists, plans, gift ideas, anything. Yalla nekteb 7aga.'}</div>`}`;
+    : `<div class="empty">${f ? `<strong>No matches</strong>No page mentions “${esc(state.noteFilter.trim())}”.` : '<strong>The notebook is empty</strong>Lists, plans, gift ideas, anything.'}</div>`}`;
 }
 
 let noteT = null, noteDraft = null, saving = Promise.resolve(), fresh = null;
 function renderNote() {
   const el = $('#view-note'), id = state.route.id, n = state.notes.get(id);
   if (!n) {
-    el.innerHTML = `<div class="note-wrap">${back('← El kashkool')}<div class="empty">${blocked('notes') ? SETUP : '<strong>Mesh mawgooda</strong>El wara2a di etshalet, aw el link ghalat.'}</div></div>`;
+    el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}<div class="empty">${blocked('notes') ? SETUP : '<strong>Page not found</strong>It was deleted, or the link is wrong.'}</div></div>`;
     return;
   }
-  el.innerHTML = `<div class="note-wrap">${back('← El kashkool')}
+  el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}
     <article class="note-page">
-      <input id="n-title" class="n-title" placeholder="3enwan" maxlength="140" aria-label="Title" autocomplete="off">
-      <textarea id="n-body" placeholder="Yalla nekteb…" aria-label="Note"></textarea>
+      <input id="n-title" class="n-title" placeholder="Title" maxlength="140" aria-label="Title" autocomplete="off">
+      <textarea id="n-body" placeholder="Start writing…" aria-label="Note"></textarea>
     </article>
-    <div class="note-foot"><span id="n-status" class="label" role="status">${esc(editedLine(n))}</span><button type="button" class="text-btn label danger" id="n-del">Nesheel el wara2a</button></div></div>`;
+    <div class="note-foot"><span id="n-status" class="label" role="status">${esc(editedLine(n))}</span><button type="button" class="text-btn label danger" id="n-del">Delete page</button></div></div>`;
   const t = $('#n-title'), b = $('#n-body');
   t.value = n.title; b.value = n.body;
   if (fresh === id) { fresh = null; t.focus(); }
@@ -945,20 +911,20 @@ function renderNote() {
   const onInput = () => {
     noteDraft = { id, title: t.value, body: b.value };
     state.dirty = true;
-    $('#n-status').textContent = 'Bnekteb…';
+    $('#n-status').textContent = 'Saving…';
     clearTimeout(noteT); noteT = setTimeout(flushNote, 700);
   };
   t.oninput = onInput;
   b.oninput = () => { grow(); onInput(); };
   t.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); b.focus(); } };
   $('#n-del').onclick = async () => {
-    if (!confirm('Nesheel el wara2a di?')) return;
+    if (!confirm('Delete this page?')) return;
     clearTimeout(noteT); noteDraft = null;
     try {
       await state.store.remove('notes', { id });
       state.notes.delete(id); state.dirty = false;
       location.hash = '#/notes';
-      toast('Etshalet');
+      toast('Deleted');
     } catch (e) { toast('Could not remove: ' + (e.message || e)); }
   };
 }
@@ -975,7 +941,7 @@ function flushNote() {
   }, e => {
     if (!noteDraft) noteDraft = draft;
     const here = state.route.v === 'note' && state.route.id === draft.id;
-    if (here) $('#n-status').textContent = 'Ma et7afazetsh, hanjarrab tany: ' + (e.message || e);
+    if (here) $('#n-status').textContent = 'Not saved, trying again: ' + (e.message || e);
     clearTimeout(noteT); noteT = setTimeout(flushNote, 4000);
   });
   return saving;
@@ -1006,7 +972,7 @@ function renderProfile() {
   const count = (kind, ss) => [...state.items[kind].values()].filter(m => ss.includes(m.status)).length;
   const since = u && u.created_at ? new Date(u.created_at).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' }) : null;
   const pending = u && u.new_email ? `Waiting for you to confirm ${u.new_email}. Check that inbox for the link.` : '';
-  const pref = modePref(), pr = state.me.pronoun;
+  const pref = modePref();
 
   el.innerHTML = `
     <div class="profile">
@@ -1017,7 +983,7 @@ function renderProfile() {
           <div class="label">Admit two · Member</div>
           <h1 class="name">${esc(state.me.name)}</h1>
           <div class="since">${since ? 'Member since ' + esc(since) : 'Saved in this browser only'}</div>
-          <div class="stats label"><span><b>${count('film', ['watched'])}</b>Aflam</span><span><b>${count('show', ['watching', 'watched'])}</b>Mosalsalat</span><span><b>${count('book', ['reading', 'read'])}</b>Kotob</span></div>
+          <div class="stats label"><span><b>${count('film', ['watched'])}</b>Films</span><span><b>${count('show', ['watching', 'watched'])}</b>Shows</span><span><b>${count('book', ['reading', 'read'])}</b>Books</span></div>
         </div>
       </div>
 
@@ -1028,15 +994,6 @@ function renderProfile() {
           <button type="button" data-mode="matinee" aria-pressed="${pref === 'matinee'}" class="${pref === 'matinee' ? 'on' : ''}">Matinee</button>
           <button type="button" data-mode="evening" aria-pressed="${pref === 'evening'}" class="${pref === 'evening' ? 'on' : ''}">Evening show</button>
         </div>
-      </section>
-
-      <section class="form-section">
-        <div class="section-h label">Nkalmak walla nkalmek?</div>
-        <div class="seg label" role="group" aria-label="Address me as">
-          <button type="button" data-pron="he" aria-pressed="${pr === 'he'}" class="${pr === 'he' ? 'on' : ''}">He · enta</button>
-          <button type="button" data-pron="she" aria-pressed="${pr === 'she'}" class="${pr === 'she' ? 'on' : ''}">She · enti</button>
-        </div>
-        <span class="hint">Used for the Franco lines, on both your phones.</span>
       </section>
 
       <form class="form-section" id="pf-details" novalidate>
@@ -1079,7 +1036,7 @@ function renderProfile() {
       if (name !== state.me.name) {
         await state.store.updateName(name);
         state.me.name = name;
-        state.people.set(state.me.id, { name, pronoun: state.me.pronoun });
+        state.people.set(state.me.id, { name });
         for (const kind of Object.keys(KINDS)) state.revs[kind].forEach(r => { if (r.user_id === state.me.id) r.user_name = name; });
         updateSeal();
         notes.push('Name saved.');
@@ -1119,8 +1076,8 @@ function openImport(kind) {
   const K = KINDS[kind];
   if (blocked(K.table)) { toast('Run supabase-v2.sql in Supabase first'); return; }
   $('#sheet').innerHTML = `<button class="x" data-close aria-label="Close">✕</button>
-    <div class="imp"><h2>Men el Notes</h2>
-    <p class="hint">Paste ${K.what} from your Notes, one per line. If a title is ambiguous, add the year in brackets, like ${esc(K.example)}. Bullets, ticks and numbers are ignored.</p>
+    <div class="imp"><h2>Import from Notes</h2>
+    <p class="hint">Our ${K.what}, straight from Notes, one per line. A year in brackets helps when a title is ambiguous, like ${esc(K.example)}. Bullets, ticks and numbers are fine.</p>
     <textarea id="i-text" placeholder="${K.sample}"></textarea>
     <div class="row"><button class="primary" id="i-find">Find matches</button><span id="i-prog" class="prog"></span></div>
     <div id="i-rows"></div>
@@ -1171,7 +1128,7 @@ function openImport(kind) {
   $('#i-add').onclick = async () => {
     const status = $('#i-status').value;
     const todo = rows.filter(r => r.pick >= 0 && r.results[r.pick] && !state.items[kind].has(r.results[r.pick].id));
-    if (!todo.length) { toast('Mafeesh 7aga gdeeda'); return; }
+    if (!todo.length) { toast('Nothing new to add'); return; }
     $('#i-add').disabled = true; let n = 0, fail = 0;
     for (const r of todo) {
       const pick = r.results[r.pick];
@@ -1187,7 +1144,7 @@ function openImport(kind) {
     followTab(kind, status);
     closeModal();
     if (state.route.v !== 'list' || state.section !== kind) location.hash = K.list; else render({ animate: true });
-    toast(`Zawedna ${plural(n - fail, K.one, K.many)}` + (fail ? ` (${fail} failed)` : ''));
+    toast(`Added ${plural(n - fail, K.one, K.many)}` + (fail ? ` (${fail} failed)` : ''));
   };
 }
 function closeModal() { $('#modal').hidden = true; document.body.style.overflow = ''; }
@@ -1248,8 +1205,6 @@ function wire() {
       if (state.tab[kind] !== tab.dataset.tab) { state.tab[kind] = tab.dataset.tab; localSet(tabKey(kind), tab.dataset.tab); render({ animate: true }); }
       return;
     }
-    const pron = e.target.closest('[data-pron]');
-    if (pron) { setPronoun(pron.dataset.pron); return; }
     if (e.target.closest('[data-act="note"]')) { newNote(); return; }
     if (e.target.closest('[data-close]') || e.target.id === 'modal') closeModal();
   });

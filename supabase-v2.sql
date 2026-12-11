@@ -1,4 +1,4 @@
--- 22.2.22 v2: TV shows, books, the shared notebook (kashkool) and he/she forms.
+-- 22.2.22 v2: TV shows, books, the shared notebook and names for each other.
 -- Run once in Supabase: SQL Editor -> New query -> paste all of this -> Run.
 -- It only adds new tables. Your films and their reviews are not touched.
 
@@ -46,7 +46,7 @@ create table if not exists book_reviews (
   primary key (book_id, user_id)
 );
 
--- ---------- the kashkool: shared notes ----------
+-- ---------- the notebook: shared notes ----------
 create table if not exists notes (
   id              uuid primary key default gen_random_uuid(),
   title           text not null default '',
@@ -57,7 +57,7 @@ create table if not exists notes (
   updated_at      timestamptz not null default now()
 );
 
--- ---------- profiles: your name and he/she, so the other phone can say it right ----------
+-- ---------- profiles: your name, so the other phone can show it (pronoun is unused) ----------
 create table if not exists profiles (
   user_id    uuid primary key default auth.uid() references auth.users(id) on delete cascade,
   name       text,
