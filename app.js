@@ -463,7 +463,7 @@ function renderProfile() {
         <div class="l"><span class="seal" aria-hidden="true">${esc(initial(state.me.name))}</span></div>
         <div class="r">
           <div class="label">Admit two · Member</div>
-          <div class="name">${esc(state.me.name)}</div>
+          <h1 class="name">${esc(state.me.name)}</h1>
           <div class="since">${since ? 'Member since ' + esc(since) : 'Saved in this browser only'}</div>
           <div class="stats label"><span><b>${watched}</b>Watched</span><span><b>${reviewed}</b>Reviewed</span></div>
         </div>
