@@ -524,7 +524,7 @@ function bookmarks(it) {
 function ticketCard(it, i) {
   const d = it.details;
   const marks = it.kind === 'book' && it.status === 'reading' ? bookmarks(it) : [];
-  return `<a class="ticket ${it.kind}" href="${itemHref(it)}" style="--i:${Math.min(i, 12)}">
+  return `<a class="ticket k-${it.kind}" href="${itemHref(it)}" style="--i:${Math.min(i, 12)}">
     <div class="face-top">${artBox(it.kind, d, 'card')}</div>
     <div class="face-bottom">
       <div class="stub-row label"><span>${ticketLabel(it)}</span>${stubRight(it)}</div>
