@@ -737,6 +737,7 @@ function chrome() {
 
 /* ---------- list ---------- */
 const hay = it => { const d = it.details; return [d.title, d.year, ...(d.director || []), ...(d.cast || []), ...(d.genres || []), ...(d.creators || []), d.network, ...(d.authors || [])].filter(Boolean).join(' ').toLowerCase(); };
+let gridSig = null;
 function render(opts = {}) {
   const kind = KINDS[state.section] ? state.section : 'film', K = KINDS[kind];
   const all = [...state.items[kind].values()];
@@ -760,7 +761,10 @@ function render(opts = {}) {
   const grid = $('#grid');
   grid.classList.remove('animate');
   if (opts.animate) { void grid.offsetWidth; grid.classList.add('animate'); }
-  grid.innerHTML = list.map(ticketCard).join('');
+  /* coming back to the same list: keep the cards as they are. New ones would blink while their posters decode again.
+     (Whether a poster has loaded yet is not a change: the cards on screen already know.) */
+  const html = list.map(ticketCard).join(''), sig = html.replace(/<img class="ok" alt="" src="[^"]*">/g, '').replace(/class="ok" /g, '');
+  if (opts.animate || sig !== gridSig || grid.children.length !== list.length) { grid.innerHTML = html; gridSig = sig; }
   if (state.justAdded) { const c = $(`a.ticket[href="${itemHref(state.justAdded)}"]`, grid); if (c) c.classList.add('stamped'); state.justAdded = null; }
 
   const empty = $('#empty');
@@ -3142,13 +3146,13 @@ function pullToRefresh() {
   const bounce = () => Math.max(0, -window.scrollY, document.body.getBoundingClientRect().top);
   const put = () => {
     const e = show(), gap = bounce() || far * .45;
-    e.classList.remove('back');
+    e.classList.remove('glide');
     e.style.transform = `translate(-50%,${Math.min(gap, 90) / 2 - 20}px)`;   /* the circle only moves up and down */
-    e.firstChild.style.transform = `rotate(${far * 2}deg)`;                    /* the arrow inside turns */
+    e.firstChild.style.setProperty('--a', `${far * 2}deg`);                   /* the arrow inside turns, and spins on from there */
     e.style.opacity = Math.min(1, far / ARM);
     e.classList.toggle('ready', far >= ARM);
   };
-  const hide = () => { if (!el) return; el.firstChild.style.transform = ''; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
+  const hide = () => { if (!el) return; el.classList.remove('spin', 'ready'); el.classList.add('glide'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
   document.addEventListener('touchstart', e => {
     touching = false; top = null; far = 0;
     if (e.touches.length !== 1 || blocked(e.target)) return;
@@ -3169,7 +3173,7 @@ function pullToRefresh() {
     touching = false;
     if (far < ARM) { far = 0; hide(); return; }
     far = 0; busy = true;
-    const e = show(); e.firstChild.style.transform = ''; e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,10px)'; e.style.opacity = 1;
+    const e = show(); e.classList.remove('ready'); e.classList.add('spin', 'glide'); e.style.transform = 'translate(-50%,10px)'; e.style.opacity = 1;
     try { await pullRefresh(); } finally { busy = false; hide(); }
   };
   document.addEventListener('touchend', end, { passive: true });
@@ -3235,6 +3239,10 @@ function wire() {
   window.addEventListener('pagehide', () => flushNote());
   pullToRefresh();
   watchEdgeSwipe();
+  /* typing: the bottom bar steps aside (style.css, phones only) and comes back when the keyboard goes */
+  const field = el => !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|button|submit|reset|image|hidden)$/.test(el.type)));
+  document.addEventListener('focusin', e => { if (field(e.target)) document.documentElement.classList.add('kb'); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!field(document.activeElement)) document.documentElement.classList.remove('kb'); }, 60));
   document.addEventListener('focusout', () => setTimeout(() => {
     if (state.noteStale && state.route && state.route.v === 'note' && !noteDraft && !typing()) renderNote();
   }, 60));

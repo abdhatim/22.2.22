@@ -139,6 +139,7 @@ const FAKE = `(() => {
         if (document.startViewTransition) { const vt = document.startViewTransition.bind(document); document.startViewTransition = f => { window.anims++; return vt(f); }; }
         new MutationObserver(ms => { for (const x of ms) if (x.target.classList.contains('enter')) window.anims++; }).observe(document.querySelector('main') || document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
       });
+      await p.evaluate(() => { document.querySelector('#grid a.ticket img').dataset.kept = '1'; });
       await p.click('#grid a.ticket'); await p.waitForSelector('#view-film:not([hidden])'); await wait(700);
       const swipe = (cancel = true) => p.evaluate(cancel => {
         const fire = (type, x) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, 'touches', { value: type === 'touchstart' || type === 'touchmove' ? [{ clientX: x, clientY: 400 }] : [] }); document.body.dispatchEvent(e); };
@@ -149,6 +150,7 @@ const FAKE = `(() => {
       await p.waitForSelector('#view-list:not([hidden])'); await wait(700);
       ok(await p.evaluate(() => window.anims) === 0, 'swipe back: the list is just there, no second page change: ' + await p.evaluate(() => window.anims));
       ok(await p.$$eval('#grid a.ticket', x => x.length) > 0, 'swipe back: the films show');
+      ok(await p.$eval('#grid a.ticket img', e => e.dataset.kept === '1' && e.classList.contains('ok')), 'swipe back: the same cards, posters already showing (no blink)');
       // the app's own back button still animates
       await p.click('#grid a.ticket'); await p.waitForSelector('#view-film:not([hidden])'); await wait(2000);
       await p.evaluate(() => { window.anims = 0; });
@@ -156,6 +158,27 @@ const FAKE = `(() => {
       ok(await p.evaluate(() => window.anims) > 0, 'the back button still has its page change');
       ok(p.errors.length === 0, 'swipe: no page errors ' + p.errors.join(' | '));
       await p.ctx.close();
+    }
+    // ---- 8. typing on a phone: the bottom bar steps aside while the keyboard is up (iPhone made it ride up and down with the page)
+    {
+      const m = world();
+      const p = await m.page(b, A, { viewport: { width: 390, height: 844 } }); await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      const bar = () => p.$eval('.sections', e => getComputedStyle(e).display !== 'none');
+      ok(await bar(), 'typing: the bar is there');
+      await p.focus('#q'); await wait(150);
+      ok(!(await bar()), 'typing: searching hides the bar');
+      await p.evaluate(() => document.activeElement.blur()); await wait(200);
+      ok(await bar(), 'typing: done, the bar is back');
+      await p.goto(BASE + '#/notes', { waitUntil: 'networkidle' }); await wait(500);
+      await p.click('[data-act="note"]'); await p.waitForSelector('#view-note:not([hidden]) textarea, #view-note:not([hidden]) [contenteditable]'); await wait(300);
+      await p.focus('#view-note textarea, #view-note [contenteditable]').catch(() => {}); await wait(150);
+      ok(!(await bar()), 'typing: writing a note hides it too');
+      ok(p.errors.length === 0, 'typing: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+      const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
+      await d.focus('#q'); await wait(150);
+      ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
+      await d.ctx.close();
     }
     console.log('--', ename); console.log(res.join('\n'));
     await b.close();

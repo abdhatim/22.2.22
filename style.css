@@ -506,12 +506,12 @@ button.react-chip:hover{border-color:var(--accent);}
 /* pull to refresh (app on the home screen): a round arrow comes down from the top, turns red when letting go will refresh, spins while it does */
 .pull{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 6px);z-index:45;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
   background:var(--paper-raised);border:1px solid var(--rule);box-shadow:0 6px 16px var(--shade-soft);color:var(--ink-soft);pointer-events:none;transform:translate(-50%,-52px);opacity:0;}
-.pull svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.pull svg{transform:rotate(var(--a,0deg));width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
 .pull.ready{color:var(--accent);}
-.pull.back{transition:transform .3s var(--ease-out),opacity .3s;}
+.pull.glide{transition:transform .3s var(--ease-out),opacity .3s;}
 .pull.spin{color:var(--accent);}
 .pull.spin svg{animation:pull-spin .8s linear infinite;}
-@keyframes pull-spin{to{transform:rotate(360deg);}}
+@keyframes pull-spin{from{transform:rotate(var(--a,0deg));}to{transform:rotate(calc(var(--a,0deg) + 360deg));}}
 @media (prefers-reduced-motion:reduce){.pull.spin svg{animation-duration:2.4s;}}
 .toast{position:fixed;left:50%;bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));transform:translate(-50%,16px);z-index:99;
   display:flex;align-items:center;gap:18px;opacity:0;transition:opacity .2s ease,transform .32s var(--ease-out);
@@ -619,6 +619,8 @@ button.react-chip:hover{border-color:var(--accent);}
     padding:0 max(6px,env(safe-area-inset-left)) env(safe-area-inset-bottom) max(6px,env(safe-area-inset-right));
     background:var(--paper-raised);border-top:1px solid var(--rule);box-shadow:0 -10px 24px var(--shade-soft);}
   .sections a{position:relative;flex-direction:column;justify-content:center;gap:5px;min-height:60px;padding:8px 0 7px;font-size:10.5px;letter-spacing:.14em;}
+  /* while the keyboard is up, the bar would ride up and down with the page behind it (iPhone pins it to the page, not the screen) */
+  html.kb .sections{display:none;}
   .sections svg{display:block;transition:transform .3s var(--ease-out);}
   .sections a.on svg{transform:translateY(-1px);}
   .sections a i{position:absolute;top:5px;left:50%;width:5px;height:5px;margin-left:-2.5px;border:0;background:none;}

@@ -101,7 +101,19 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       ok(await p.evaluate(() => window.stayed === true), 'without reloading the page');
       await p.waitForFunction(() => getComputedStyle(document.querySelector('.pull')).opacity === '0', null, { timeout: 3000 }).catch(() => {});
       const gone = await p.$eval('.pull', e => [e.className, getComputedStyle(e).opacity, e.style.transform].join(' '));
-      ok(/^pull back 0 /.test(gone), 'and the arrow goes away ' + gone);
+      ok(/^pull glide 0 /.test(gone), 'and the arrow goes away ' + gone);
+      // letting go: the circle stays where it is (it used to jump 16 px right, from another style's margin)
+      const xs = await p.evaluate(async () => {
+        const t = document.elementFromPoint(200, 300);
+        const fire = (type, cy) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: 200, clientY: cy }] }); t.dispatchEvent(e); };
+        const x = () => Math.round(document.querySelector('.pull').getBoundingClientRect().x);
+        fire('touchstart', 300); for (let i = 1; i <= 20; i++) fire('touchmove', 300 + 13 * i);
+        const out = [x()]; fire('touchend', 560);
+        for (const ms of [0, 60, 200]) { await new Promise(r => setTimeout(r, ms)); out.push(x()); }
+        return out;
+      });
+      ok(new Set(xs).size === 1, 'letting go: the circle does not move sideways ' + xs);
+      await p.waitForFunction(() => !document.querySelector('.pull').classList.contains('spin'), null, { timeout: 5000 }).catch(() => {});
       // scrolled down, or on the map, a pull is the page's own
       await p.evaluate(() => { document.body.style.minHeight = '3000px'; scrollTo(0, 400); });
       await pull(260); await wait(100);
