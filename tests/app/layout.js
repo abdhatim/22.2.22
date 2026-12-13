@@ -34,7 +34,7 @@ const probe = () => {
 
 (async () => {
   let runs = 0, bad = 0;
-  for (const engine of [chromium, webkit]) {
+  for (const engine of [chromium, webkit].filter(e => !process.argv[2] || e.name() === process.argv[2])) {   // node layout.js webkit: one browser
     const b = await engine.launch();
     for (const dark of [false, true]) for (const w of WIDTHS) {
       const m = world();

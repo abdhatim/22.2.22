@@ -67,7 +67,7 @@ const probe = () => {
 
 (async () => {
   let runs = 0, bad = 0; const errs = [];
-  for (const [ename, eng] of [['chromium', chromium], ['webkit', webkit]]) {
+  for (const [ename, eng] of [['chromium', chromium], ['webkit', webkit]].filter(([n]) => !process.argv[2] || n === process.argv[2])) {   // node states.js webkit: one browser
     const b = await eng.launch();
     for (const dark of [false, true]) for (const w of WIDTHS) {
       const H = w < 700 ? 760 : 900, tag = `${ename} ${w}${dark ? ' dark' : ''}`;
