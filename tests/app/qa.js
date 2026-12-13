@@ -39,22 +39,13 @@ const noErrors = p => expect(!p.errors.length, 'page errors: ' + p.errors.join('
       expect(m.recovered === 'lina@example.com', 'no reset request sent');
       expect((await txt(p, '.auth .msg')).includes('on its way'), await txt(p, '.auth .msg'));
     });
-    await tc('AU3', 'Sign-up without a name is stopped, and what was typed stays', async () => {
-      await p.click('#a-sw'); await p.fill('#a-email', 'new@example.com'); await p.fill('#a-pass', 'secret123'); await p.click('.auth .primary'); await wait(200);
-      expect((await txt(p, '.auth .msg')).startsWith('Add your name'), await txt(p, '.auth .msg'));
-      expect((await p.inputValue('#a-email')) === 'new@example.com', 'email lost');
-    });
-    await tc('AU4', 'Sign-up with an email that exists says sign in instead', async () => {
-      await p.fill('#a-name', 'Someone'); await p.fill('#a-email', 'lina@example.com'); await p.fill('#a-pass', 'secret123'); await p.click('.auth .primary'); await wait(500);
-      expect((await txt(p, '.auth .msg')).includes('already an account'), await txt(p, '.auth .msg'));
-      expect((await p.inputValue('#a-name')) === 'Someone', 'name lost after the error');
-    });
-    await tc('AU5', 'When sign-ups are closed, it says so', async () => {
-      m.signupsOff = true; await p.fill('#a-email', 'third@example.com'); await p.click('.auth .primary'); await wait(500);
-      expect((await txt(p, '.auth .msg')).startsWith('New accounts are closed'), await txt(p, '.auth .msg')); m.signupsOff = false;
+    await tc('AU3', 'There is no way to make a new account', async () => {
+      expect(!(await p.$('#a-sw')) && !(await p.$('#a-name')), 'a sign-up switch or name field is still there');
+      expect(!/create|sign up|first time/i.test(await txt(p, '.auth')), await txt(p, '.auth'));
+      expect((await p.$eval('#a-pass', e => e.autocomplete)) === 'current-password', 'password field not set up for signing in');
     });
     await tc('AU6', 'Signing in opens the diary, and a reload keeps you in', async () => {
-      await p.click('#a-sw'); await p.fill('#a-email', 'sakr@example.com'); await p.fill('#a-pass', 'secret123'); await p.click('.auth .primary');
+      await p.fill('#a-email', 'sakr@example.com'); await p.fill('#a-pass', 'secret123'); await p.click('.auth .primary');
       await p.waitForSelector('#auth', { state: 'hidden', timeout: 8000 }); await wait(600);
       expect((await p.$$('#grid .ticket')).length === 4, 'films not shown');
       await p.reload({ waitUntil: 'networkidle' }); await wait(600);

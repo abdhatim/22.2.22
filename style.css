@@ -492,8 +492,6 @@ button.react-chip:hover{border-color:var(--accent);}
 .forgot-row .text-btn{color:var(--ink-soft);font-size:11px;}
 .forgot-row .text-btn:hover{color:var(--accent);}
 .auth .primary{width:100%;}
-.auth .sw{margin-top:16px;text-align:center;color:var(--ink-soft);font-size:15px;}
-.auth .sw button{background:none;border:0;padding:0;color:var(--accent);border-bottom:1px solid currentColor;}
 
 /* ---------- toast ---------- */
 .toast{position:fixed;left:50%;bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));transform:translate(-50%,16px);z-index:99;

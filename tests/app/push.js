@@ -62,7 +62,7 @@ const FAKE = ({ perm = 'default', grant = 'granted', reg = true, ios = false } =
     p = await page({ push: KEY }, FAKE());
     m.db.push_subscriptions = null; // the table is missing
     await p.click('#push-btn'); await wait(700);
-    ok(await p.$eval('#toast', e => e.textContent.includes('Run supabase-push.sql in Supabase first')), ename + ': without the SQL: says what to run: ' + await p.$eval('#toast', e => e.textContent));
+    ok(await p.$eval('#toast', e => e.textContent.includes('Apply the database migrations in Supabase first')), ename + ': without the SQL: says what to run: ' + await p.$eval('#toast', e => e.textContent));
     ok(await p.$eval('#push-state', e => e.textContent === 'Off.'), ename + ': and stays off (the phone is unsubscribed again)');
     m.db.push_subscriptions = [];
     await p.close();

@@ -59,7 +59,7 @@ const KINDS = {
     },
   },
 };
-const SETUP = '<strong>One more step</strong>Shows, books and the notebook need one more step: open Supabase, go to SQL Editor, paste <b>supabase-v2.sql</b> from the repo and press Run. Then refresh this page.';
+const SETUP = '<strong>One more step</strong>Apply the database migrations in Supabase first, then refresh this page.';
 
 const state = {
   items: { film: new Map(), show: new Map(), book: new Map() },
@@ -778,7 +778,7 @@ let lastResults = new Map();
 async function addItem(kind, id, status, doc) {
   const K = KINDS[kind];
   if (state.items[kind].has(id)) { location.hash = itemHref(state.items[kind].get(id)); return; }
-  if (blocked(K.table)) { toast('Run supabase-v2.sql in Supabase first'); return; }
+  if (blocked(K.table)) { toast('Apply the database migrations in Supabase first.'); return; }
   toast('Adding…');
   try {
     const details = await DETAILS[kind](id, doc || (lastResults.get(id) || {}).doc);
@@ -1603,7 +1603,7 @@ function leaveNote(id) {
   flushNote();
 }
 async function newNote() {
-  if (blocked('notes')) { toast('Run supabase-v2.sql in Supabase first'); return; }
+  if (blocked('notes')) { toast('Apply the database migrations in Supabase first.'); return; }
   /* kept on this phone until something is written, so a page opened by mistake leaves nothing behind */
   const n = { id: uuid(), title: '', body: '', updated_by: state.me.id, updated_by_name: state.me.name, created_at: nowISO(), updated_at: nowISO(), local: true };
   state.notes.set(n.id, n);
@@ -2857,7 +2857,7 @@ async function wirePush(el) {
         try { await save(sub); }
         catch (e) {
           await sub.unsubscribe().catch(() => {});
-          if (isMissing(e)) throw new Error('Run supabase-push.sql in Supabase first.');
+          if (isMissing(e)) throw new Error('Apply the database migrations in Supabase first.');
           /* this phone's old address belongs to the other account (signed in here before): get a new one */
           sub = await subscribe();
           try { await save(sub); } catch (e2) { await sub.unsubscribe().catch(() => {}); throw e2; }
@@ -2903,7 +2903,7 @@ function updateSeal() {
 /* ---------- bulk import from the Notes app ---------- */
 function openImport(kind) {
   const K = KINDS[kind];
-  if (blocked(K.table)) { toast('Run supabase-v2.sql in Supabase first'); return; }
+  if (blocked(K.table)) { toast('Apply the database migrations in Supabase first.'); return; }
   $('#sheet').innerHTML = `<button class="x" data-close aria-label="Close">✕</button>
     <div class="imp"><h2>Import from Notes</h2>
     <p class="hint">Our ${K.what}, straight from Notes, one per line. A year in brackets helps when a title is ambiguous, like ${esc(K.example)}. Bullets, ticks and numbers are fine.</p>
@@ -2987,8 +2987,6 @@ function closeModal() {
 function authError(e) {
   const m = String((e && e.message) || e || '');
   if (/invalid login credentials/i.test(m)) return 'Wrong email or password.';
-  if (/already registered|already exists/i.test(m)) return 'There is already an account with this email. Sign in instead.';
-  if (/signups? not allowed|signup.*disabled/i.test(m)) return 'New accounts are closed. Ask the other one of you to open sign-ups in Supabase.';
   if (/password should be at least|weak password/i.test(m)) return 'Use a password of at least 6 characters.';
   if (/email not confirmed/i.test(m)) return 'Confirm your email first: the link is in your inbox.';
   if (/rate limit|too many/i.test(m)) return 'Too many tries. Wait a minute, then try again.';
@@ -2999,28 +2997,23 @@ function authError(e) {
 function showAuth() {
   return new Promise(resolve => {
     const box = $('#auth'); box.hidden = false;
-    let signup = false;
     const draw = (msg = '', ok = false) => {
       /* what you typed stays put; only a wrong password is cleared so you can try again */
-      const keep = { email: $('#a-email') ? $('#a-email').value : '', name: $('#a-name') ? $('#a-name').value : '', pass: $('#a-pass') && !/^Wrong email/.test(msg) ? $('#a-pass').value : '' };
+      const keep = { email: $('#a-email') ? $('#a-email').value : '', pass: $('#a-pass') && !/^Wrong email/.test(msg) ? $('#a-pass').value : '' };
       box.innerHTML = `<form class="auth" novalidate>
         <div class="face-top"><div class="couple" data-art="plain" role="img" aria-label="A lime and a clementine holding hands"></div><span class="label admit">Admit two</span><span class="num">22.2.22</span>
-          <span class="sub">${signup ? 'Make your ticket. One account each.' : 'Our diary of films, shows and books.'}</span></div>
+          <span class="sub">Our diary of films, shows and books.</span></div>
         <div class="face-bottom">
-          ${signup ? '<label class="f" for="a-name"><span class="label">Your name</span><input id="a-name" autocomplete="nickname" maxlength="40" placeholder="Shown on your reviews"></label>' : ''}
           <label class="f" for="a-email"><span class="label">Email</span><input id="a-email" type="email" autocomplete="email" inputmode="email" autocapitalize="off" spellcheck="false"></label>
-          <label class="f" for="a-pass"><span class="label">Password</span><input id="a-pass" type="password" autocomplete="${signup ? 'new-password' : 'current-password'}" placeholder="${signup ? 'At least 6 characters' : ''}"></label>
-          ${signup ? '' : '<div class="forgot-row"><button type="button" class="text-btn label" id="a-forgot">Forgot password?</button></div>'}
+          <label class="f" for="a-pass"><span class="label">Password</span><input id="a-pass" type="password" autocomplete="current-password"></label>
+          <div class="forgot-row"><button type="button" class="text-btn label" id="a-forgot">Forgot password?</button></div>
           <div class="msg${ok ? ' ok' : ''}" role="alert">${esc(msg)}</div>
-          <button class="primary">${signup ? 'Create account' : 'Sign in'}</button>
-          <div class="sw">${signup ? 'Already have an account? <button type="button" id="a-sw">Sign in</button>' : 'First time here? <button type="button" id="a-sw">Create an account</button>'}</div>
+          <button class="primary">Sign in</button>
         </div></form>`;
       $('#a-email').value = keep.email;
-      if ($('#a-name')) $('#a-name').value = keep.name;
       $('#a-pass').value = keep.pass;
-      $('#a-sw').onclick = () => { signup = !signup; draw(); };
       const forgot = $('#a-forgot');
-      if (forgot) forgot.onclick = async () => {
+      forgot.onclick = async () => {
         const email = $('#a-email').value.trim();
         if (!/^\S+@\S+\.\S+$/.test(email)) { draw('Type your email above first, then tap Forgot password.'); $('#a-email').focus(); return; }
         forgot.disabled = true;
@@ -3032,17 +3025,13 @@ function showAuth() {
       $('.auth').onsubmit = async e => {
         e.preventDefault();
         const email = $('#a-email').value.trim(), password = $('#a-pass').value;
-        if (signup && !$('#a-name').value.trim()) return draw('Add your name so your reviews show who wrote them.');
         if (!email || !password) return draw('Enter your email and password.');
         const btn = $('.auth .primary'); btn.disabled = true;
         let res;
         try {
-          res = signup
-            ? await sb.auth.signUp({ email, password, options: { data: { name: $('#a-name').value.trim() } } })
-            : await sb.auth.signInWithPassword({ email, password });
+          res = await sb.auth.signInWithPassword({ email, password });
         } catch (err) { return draw(authError(err)); }
         if (res.error) return draw(authError(res.error));
-        if (!res.data.session) return draw('Account created. Confirm it from the email we sent, then sign in.', true);
         cloudStore.setUser(res.data.session.user);
         box.hidden = true; resolve();
       };

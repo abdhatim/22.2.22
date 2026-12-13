@@ -78,7 +78,6 @@ function createMock() {
       return json(route, 200, m.session(usr.id));
     }
     if (path === '/auth/v1/signup') {
-      if (m.signupsOff) return json(route, 422, { code: 422, error_code: 'signup_disabled', msg: 'Signups not allowed for this instance' });
       if ([...users.values()].some(x => x.email === body.email.toLowerCase())) return json(route, 422, { code: 422, error_code: 'user_already_exists', msg: 'User already registered' });
       if ((body.password || '').length < 6) return json(route, 422, { code: 422, error_code: 'weak_password', msg: 'Password should be at least 6 characters.' });
       const id = require('crypto').randomUUID();

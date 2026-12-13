@@ -14,13 +14,14 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
 ## 2. Supabase (so you both see the same list)
 1. supabase.com → New project (free plan). Pick any region.
 2. Create the tables: run each file in `supabase/migrations/`, oldest first (SQL Editor → New query → paste → Run),
-   or let the Supabase CLI do it (`supabase link`, then `supabase db push`).
+   or let the Supabase CLI do it (`supabase link`, then `supabase db push`). Leave `*_lock_down.sql` for step 6.
 3. Authentication → Providers → Email → turn **off** "Confirm email" (easier for two people).
 4. Project Settings → API → copy **Project URL** and the **anon public** key into `config.js`.
 5. Authentication → URL Configuration → set **Site URL** to your site's address
    (`https://abdhatim.github.io/22.2.22/`). The "Forgot password?" email links back there.
-6. Open the site, create **two accounts** (one each). Then Authentication → Sign In / Providers →
-   turn **off** "Allow new users to sign up" so nobody else can join.
+6. Make **two accounts** (one each) in Authentication → Users → Add user; the app has no sign-up screen.
+   Then run `*_lock_down.sql`: from then on the database refuses any new account. For good measure, also turn
+   **off** "Allow new users to sign up" in Authentication → Sign In / Providers.
 
 ## 3. Put it online (GitHub Pages)
 1. Create a GitHub repo, upload all files from this folder.
