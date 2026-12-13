@@ -135,7 +135,7 @@ function createMock() {
     if (path === '/rest/v1/rpc/pick_greeting') {
       const sub = subOf(req); if (!sub || !users.has(sub)) return json(route, 401, { code: 'PGRST301', message: 'JWT invalid' });
       if (m.noV4) return json(route, 404, { code: 'PGRST202', message: 'Could not find the function public.pick_greeting' });
-      const pool = db.greetings.filter(g => g.author !== sub).sort((a, b) => (a.shown_at || '').localeCompare(b.shown_at || ''));
+      const pool = db.greetings.filter(g => g.author !== sub && !g.shown_at).sort((a, b) => String(a.created_at || '').localeCompare(String(b.created_at || '')));   /* each note once, oldest first */
       if (!pool.length) return json(route, 200, []);
       pool[0].shown_at = new Date().toISOString();
       return json(route, 200, [{ body: pool[0].body, author: pool[0].author }]);

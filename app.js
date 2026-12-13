@@ -672,7 +672,7 @@ function route() {
   if (r.v === 'item') setMorph($('#view-film .art'));
   else if (r.v === 'list' && prev && prev.v === 'item' && prev.kind === r.kind) setMorph($(`#grid a.ticket[href="${itemHref(prev)}"] .art`));
   else setMorph(null);
-  if (prev && !state.vt && !(r.v === 'list' && !returning)) { const view = $(VIEWS[r.v]); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  if (prev && !state.vt && !state.still && !(r.v === 'list' && !returning)) { const view = $(VIEWS[r.v]); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
 }
 function pageTitle(r) {
   const brand = '22.2.22';
@@ -689,8 +689,19 @@ function setMorph(el) {
   if (el) { el.style.viewTransitionName = 'poster'; el.classList.add('morph'); }
 }
 const calm = () => !!(window.matchMedia && matchMedia('(prefers-reduced-motion: reduce)').matches);
+/* an iPhone edge swipe (back or forward) draws its own slide; ours on top of it would play the page change twice */
+let swipedAt = 0;
+function watchEdgeSwipe() {
+  let x0 = null;
+  document.addEventListener('touchstart', e => { const x = e.touches[0].clientX; x0 = e.touches.length === 1 && (x < 28 || x > innerWidth - 28) ? x : null; }, { passive: true });
+  document.addEventListener('touchmove', e => { if (x0 != null && Math.abs(e.touches[0].clientX - x0) > 20) swipedAt = Date.now(); }, { passive: true });
+  /* the system takes the swipe over and cancels the page's touch */
+  document.addEventListener('touchcancel', () => { if (x0 != null) swipedAt = Date.now(); x0 = null; }, { passive: true });
+  document.addEventListener('touchend', () => { x0 = null; }, { passive: true });
+}
 function navigate() {
   state.navigated = true;
+  if (Date.now() - swipedAt < 1500) { swipedAt = 0; state.still = true; route(); state.still = false; return; }
   if (!document.startViewTransition || calm() || !state.route) { route(); return; }
   state.vt = true;
   const t = document.startViewTransition(() => route());
@@ -1772,8 +1783,8 @@ function renderProfile() {
     state.signingOut = true; dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
-/* ---------- notes for each other: one greets the other each time they open the app ---------- */
-/* you write them on your profile; the other gets one at a time (the one shown longest ago) and never sees the list */
+/* ---------- notes for each other: each one greets the other once, the next time they open the app ---------- */
+/* you write them on your profile; the other gets one at a time (the oldest not yet seen) and never sees the list */
 const themWord = uid => ({ lime: 'him', clementine: 'her' })[faceOf(uid)] || 'them';
 function notesForHtml() {
   const p = partner(), who = p ? p.name : 'them', them = p ? themWord(p.id) : 'them';
@@ -1781,7 +1792,7 @@ function notesForHtml() {
   const list = state.greetings;
   return `<section class="form-section notes-for">
     <div class="section-h label"><span>Notes for ${bdi(who)}</span></div>
-    <p class="hint">${p ? `${bdi(who)} sees` : 'They see'} one of these each time ${opens} the app. Only you can see this list.</p>
+    <p class="hint">${p ? `${bdi(who)} sees` : 'They see'} each note once, the next time ${opens} the app. Only you can see this list.</p>
     <form id="gn-form" novalidate>
       <textarea id="gn-text" dir="auto" maxlength="500" rows="2" aria-label="A new note" placeholder="Write something for ${esc(who)}…"></textarea>
       <div class="form-actions"><span class="form-msg" id="gn-msg" role="status"></span><button class="primary">Add note</button></div>
@@ -3132,11 +3143,12 @@ function pullToRefresh() {
   const put = () => {
     const e = show(), gap = bounce() || far * .45;
     e.classList.remove('back');
-    e.style.transform = `translate(-50%,${Math.min(gap, 90) / 2 - 20}px) rotate(${far * 2}deg)`;
+    e.style.transform = `translate(-50%,${Math.min(gap, 90) / 2 - 20}px)`;   /* the circle only moves up and down */
+    e.firstChild.style.transform = `rotate(${far * 2}deg)`;                    /* the arrow inside turns */
     e.style.opacity = Math.min(1, far / ARM);
     e.classList.toggle('ready', far >= ARM);
   };
-  const hide = () => { if (!el) return; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
+  const hide = () => { if (!el) return; el.firstChild.style.transform = ''; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
   document.addEventListener('touchstart', e => {
     touching = false; top = null; far = 0;
     if (e.touches.length !== 1 || blocked(e.target)) return;
@@ -3157,7 +3169,7 @@ function pullToRefresh() {
     touching = false;
     if (far < ARM) { far = 0; hide(); return; }
     far = 0; busy = true;
-    const e = show(); e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,10px)'; e.style.opacity = 1;
+    const e = show(); e.firstChild.style.transform = ''; e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,10px)'; e.style.opacity = 1;
     try { await pullRefresh(); } finally { busy = false; hide(); }
   };
   document.addEventListener('touchend', end, { passive: true });
@@ -3222,6 +3234,7 @@ function wire() {
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); else catchUp(); });
   window.addEventListener('pagehide', () => flushNote());
   pullToRefresh();
+  watchEdgeSwipe();
   document.addEventListener('focusout', () => setTimeout(() => {
     if (state.noteStale && state.route && state.route.v === 'note' && !noteDraft && !typing()) renderNote();
   }, 60));

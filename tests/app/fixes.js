@@ -129,6 +129,34 @@ const FAKE = `(() => {
       ok(p.errors.length === 0, 'lock: no page errors ' + p.errors.join(' | '));
       await p.ctx.close();
     }
+    // ---- 7. back by an iPhone edge swipe: the phone draws its own slide, so the app adds none (it flickered: the page changed twice)
+    {
+      const m = world();
+      const p = await m.page(b, A); await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      /* counts the app's own page changes: a view transition, or the view rising in */
+      await p.evaluate(() => {
+        window.anims = 0;
+        if (document.startViewTransition) { const vt = document.startViewTransition.bind(document); document.startViewTransition = f => { window.anims++; return vt(f); }; }
+        new MutationObserver(ms => { for (const x of ms) if (x.target.classList.contains('enter')) window.anims++; }).observe(document.querySelector('main') || document.body, { attributes: true, attributeFilter: ['class'], subtree: true });
+      });
+      await p.click('#grid a.ticket'); await p.waitForSelector('#view-film:not([hidden])'); await wait(700);
+      const swipe = (cancel = true) => p.evaluate(cancel => {
+        const fire = (type, x) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, 'touches', { value: type === 'touchstart' || type === 'touchmove' ? [{ clientX: x, clientY: 400 }] : [] }); document.body.dispatchEvent(e); };
+        fire('touchstart', 6); fire('touchmove', 40); fire('touchmove', 120); fire(cancel ? 'touchcancel' : 'touchend', 120);
+      }, cancel);
+      await p.evaluate(() => { window.anims = 0; });
+      await swipe(); await p.evaluate(() => history.back());
+      await p.waitForSelector('#view-list:not([hidden])'); await wait(700);
+      ok(await p.evaluate(() => window.anims) === 0, 'swipe back: the list is just there, no second page change: ' + await p.evaluate(() => window.anims));
+      ok(await p.$$eval('#grid a.ticket', x => x.length) > 0, 'swipe back: the films show');
+      // the app's own back button still animates
+      await p.click('#grid a.ticket'); await p.waitForSelector('#view-film:not([hidden])'); await wait(2000);
+      await p.evaluate(() => { window.anims = 0; });
+      await p.click('#view-film [data-back]'); await p.waitForSelector('#view-list:not([hidden])'); await wait(700);
+      ok(await p.evaluate(() => window.anims) > 0, 'the back button still has its page change');
+      ok(p.errors.length === 0, 'swipe: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
     console.log('--', ename); console.log(res.join('\n'));
     await b.close();
   }

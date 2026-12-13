@@ -50,7 +50,9 @@ const XSS = '<img src=x onerror="window.__pwned=1">';
     await pb.fill('#m-note', XSS + ' و كمان عربي'); await pb.click('#m-save'); await wait(700);
     await pb.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(500);
     await pb.fill('#gn-text', XSS); await pb.click('.notes-for .primary'); await wait(500);
-    await pa.goto(BASE + '#/film/666277', { waitUntil: 'networkidle' }); await pa.reload({ waitUntil: 'networkidle' }); await wait(1200);
+    /* each note shows once: on whichever open comes first */
+    await pa.goto(BASE + '#/film/666277', { waitUntil: 'networkidle' }); await wait(1200);
+    if (!(await pa.$('.greet'))) { await pa.reload({ waitUntil: 'networkidle' }); await wait(1200); }
     if (await pa.$('.greet')) { ok(await pa.$eval('.greet-note', e => e.textContent.includes('<img') && !e.querySelector('img')), 'greeting shows code as text'); await pa.click('.greet'); await wait(600); }
     else ok(false, 'the greeting came up');
     ok(await pa.$eval(`${sakr} .thread`, e => e.textContent.includes('<img src=x') && !e.querySelector('.reply-b img')), 'a reply shows code as text');

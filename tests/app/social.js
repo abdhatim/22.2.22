@@ -93,7 +93,7 @@ const shots = shotsDir('social');
     await pb2.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(1400);
     ok(await pb2.$('.greet') !== null, 'she is greeted when she opens the app');
     const note = await pb2.$eval('.greet-note', e => e.textContent).catch(() => '');
-    ok(['Sabah el 5eer ya clementina 🍊', 'Second one'].includes(note), 'with one of my notes: ' + note);
+    ok(note === 'Sabah el 5eer ya clementina 🍊', 'with my oldest note first: ' + note);
     ok(await pb2.$eval('.greet-from', e => e.textContent.includes('Sakr')), 'signed from me');
     ok(await pb2.$eval('.greet-face img', e => e.src.endsWith('clementine.webp')), 'with her clementine');
     await pb2.screenshot({ path: shots + ename + '-greet.png' });
@@ -105,8 +105,13 @@ const shots = shotsDir('social');
     const pb3 = await m.page(b, B, { viewport: { width: 390, height: 844 }, mode: 'evening' });
     await pb3.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(1400);
     const note2 = await pb3.$eval('.greet-note', e => e.textContent).catch(() => '');
-    ok(note2 && note2 !== note, 'next time, the other note: ' + note2);
+    ok(note2 === 'Second one', 'next time, the other note: ' + note2);
     await pb3.screenshot({ path: shots + ename + '-greet-dark.png' });
+    // each note once: when she has seen them all, no note, not an old one again
+    const pb4 = await m.page(b, B, { viewport: { width: 390, height: 844 } });
+    await pb4.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(1400);
+    ok(await pb4.$('.greet') === null, 'after that, no note: each one shows once');
+    await pb4.ctx.close();
     await pa.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await pa.reload({ waitUntil: 'networkidle' }); await wait(900);
     ok(await pa.$$eval('.gn-f', l => l.every(x => x.textContent.includes('Seen'))), 'my list says both were shown');
     // I am not greeted (she wrote me nothing)

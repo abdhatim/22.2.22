@@ -26,7 +26,7 @@ const run = async (file, fix = s => s) => {
 };
 // every migration, in order, on an empty database; then again for the ones written to be safe to repeat
 for (const f of M) await run(f, f.includes('push_notifications') ? noNet : undefined);
-for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down|want_to_go/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
+for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down|want_to_go|greetings_once/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
 // push_config is set once outside migrations, as in README.md
 await db.exec(`insert into push_config (id, url, secret) values (1, 'https://x.supabase.co/functions/v1/notify', 's3cret')`);
 const calls = async () => (await db.query('select body, headers, url from net.calls order by id')).rows;
@@ -105,5 +105,19 @@ refused = false; try { await db.exec(`insert into auth.users (id, email) values 
 ok(refused, 'a new account is refused');
 const ex = (await db.query(`select has_function_privilege('anon', 'public.forget_item_extras()', 'execute') a, has_function_privilege('authenticated', 'public.forget_review_extras()', 'execute') b, has_function_privilege('authenticated', 'public.no_new_accounts()', 'execute') c, has_function_privilege('authenticated', 'public.pick_greeting()', 'execute') g`)).rows[0];
 ok(!ex.a && !ex.b && !ex.c && ex.g, 'trigger-only functions cannot be called from the app; pick_greeting still can', ex);
+// notes for each other: each one is shown once, oldest first, and never your own
+await db.exec(`delete from greetings`);
+await db.exec(`insert into greetings (id, author, body, created_at, shown_at) values
+  (gen_random_uuid(), '${A}', 'first', now() - interval '3 days', null),
+  (gen_random_uuid(), '${A}', 'second', now() - interval '1 day', null),
+  (gen_random_uuid(), '${A}', 'seen long ago', now() - interval '9 days', now() - interval '8 days'),
+  (gen_random_uuid(), '${B}', 'hers to him', now(), null)`);
+await as(B);
+const pick = async () => ((await db.query(`select * from pick_greeting()`)).rows[0] || {}).body || null;
+const got = [await pick(), await pick(), await pick()];
+ok(got[0] === 'first' && got[1] === 'second' && got[2] === null, 'each note shows once, oldest first; then nothing, not an old one again', got);
+await as(A);
+ok(await pick() === 'hers to him' && await pick() === null, 'and never your own', null);
+await db.exec(`reset role`);
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);
