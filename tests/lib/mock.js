@@ -73,6 +73,11 @@ function createMock() {
     m.log.push(`${method} ${path}${u.search}`);
 
     // ---- auth
+    if (path === '/auth/v1/token' && u.searchParams.get('grant_type') === 'refresh_token') {   // renewing a saved sign-in
+      const id = String(body.refresh_token || '').replace(/^r-/, '');
+      if (m.revoked || !users.has(id)) return json(route, 400, { code: 400, error_code: 'refresh_token_not_found', msg: 'Invalid Refresh Token: Refresh Token Not Found' });
+      return json(route, 200, m.session(id));
+    }
     if (path === '/auth/v1/token') {
       const usr = [...users.values()].find(x => x.email === (body.email || '').toLowerCase());
       if (!usr || usr.password !== body.password) return json(route, 400, { code: 400, error_code: 'invalid_credentials', msg: 'Invalid login credentials' });

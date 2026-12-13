@@ -46,6 +46,33 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       await p.ctx.close();
     }
 
+    // ---- opening hours later (the saved sign-in has run out) with no connection: the app opens at once, not on the sign-in screen
+    {
+      const m = world();
+      const p = await m.page(b, A, { config: ',NET_MS:3000' });
+      await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(p);
+      const expire = () => p.evaluate(() => { const k = Object.keys(localStorage).find(k => k.endsWith('-auth-token')); const s = JSON.parse(localStorage.getItem(k)); s.expires_at = Math.floor(Date.now() / 1000) - 3600; localStorage.setItem(k, JSON.stringify(s)); });
+      await expire(); m.down = true;
+      let t0 = Date.now();
+      await p.reload({ waitUntil: 'commit' });
+      const shown = await p.waitForSelector('#grid .ticket', { timeout: 8000 }).then(() => true, () => false);
+      ok(shown && Date.now() - t0 < 3000, `sign-in run out, no connection: the films show at once (${((Date.now() - t0) / 1000).toFixed(1)} s)`);
+      await wait(4000);
+      ok(await p.$eval('#auth', e => e.hidden), 'and it never asks to sign in again');
+      m.down = false;
+      m.db.movies.push({ tmdb_id: 604, status: 'watched', details: { title: 'The Matrix Reloaded', year: '2003', poster: null }, added_by: B, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      await p.evaluate(() => window.dispatchEvent(new Event('online'))); await wait(2500);
+      ok((await p.textContent('#grid')).includes('The Matrix Reloaded') && await p.$eval('#banner', e => e.hidden), 'back online: the sign-in renews by itself and her new film comes in');
+      await p.reload({ waitUntil: 'networkidle' }); await wait(600);
+      ok(await p.$eval('#auth', e => e.hidden) && await p.$$eval('#grid .ticket', x => x.length) > 0, 'and it is still signed in after a reload');
+      // a sign-in that was taken away (not just out of date) goes back to the sign-in screen
+      await expire(); m.revoked = true;
+      await p.reload({ waitUntil: 'commit' });
+      ok(await p.waitForSelector('#auth:not([hidden])', { timeout: 8000 }).then(() => true, () => false), 'a sign-in that was taken away: back to the sign-in screen');
+      m.revoked = false;
+      await p.ctx.close();
+    }
+
     // ---- 2. the offline helper, with a connection that is up but never answers
     if (ename === 'chromium') {
       let hang = false;

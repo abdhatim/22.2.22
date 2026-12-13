@@ -355,12 +355,26 @@ const patient = (url, opts = {}) => {
   const c = new AbortController(), t = setTimeout(() => c.abort(new DOMException('Request timed out', 'AbortError')), /\/storage\/v1\//.test(String(url)) ? NET_MS * 4 : NET_MS);
   return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t));
 };
+const keptSession = () => {
+  try {
+    const s = JSON.parse(localStorage.getItem(`sb-${new URL(C.SUPABASE_URL).hostname.split('.')[0]}-auth-token`));   /* supabase-js's own key */
+    return s && s.refresh_token && s.user && s.user.id ? s : null;
+  } catch (e) { return null; }
+};
 const cloudStore = {
   kind: 'cloud',
   async init() {
     sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { global: { fetch: patient } });
     /* the link from Forgot password signs you in; then it is time to pick a new one */
-    sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { state.recovery = true; if (state.route) recover(); } });
+    sb.auth.onAuthStateChange(ev => {
+      if (ev === 'PASSWORD_RECOVERY') { state.recovery = true; if (state.route) recover(); }
+      /* the saved sign-in was refused when renewed (not just unreachable): sign in again */
+      if (ev === 'SIGNED_OUT' && state.user && !state.signingOut) { dropCache(); location.reload(); }
+    });
+    /* the saved sign-in, straight from the phone: the app opens at once, even when it has run out and there is no
+       connection to renew it. supabase-js renews it in the background, and every request waits for that. */
+    const kept = keptSession();
+    if (kept) { this.setUser(kept.user); sb.auth.getSession().catch(() => {}); return true; }
     const { data } = await sb.auth.getSession();
     if (!data.session) return false;
     this.setUser(data.session.user);
@@ -1753,7 +1767,7 @@ function renderProfile() {
     await sendAllHeld();
     /* this phone stops getting this account's notifications */
     try { const reg = await pushReg(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await pushOff(sub); } catch (e) { /* signing out still works */ }
-    dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
+    state.signingOut = true; dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
 
 /* ---------- notes for each other: one greets the other each time they open the app ---------- */
