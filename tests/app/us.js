@@ -67,7 +67,7 @@ const t = d => new Date(Date.UTC(2026, 11, d, 18)).toISOString();
     ok(await pa.$('#view-us:not([hidden]) .spin') !== null, 'Us opens');
     ok(await pa.$eval('.searchbox', e => e.hidden), 'no search on Us');
     ok(await pa.$eval('.sections a[data-sec="us"]', e => e.classList.contains('on')), 'Us tab is on');
-    ok(await pa.$eval('#stage', e => !e.classList.contains('off') && e.dataset.art === 'plain'), 'the two of us stand on Us');
+    ok(await pa.$eval('#stage', e => !e.classList.contains('off') && e.dataset.art === 'sofa'), 'the two of us sit on the sofa on Elkanaba');
     ok((await pa.title()).startsWith('Elkanaba'), 'page title');
     ok(await pa.$eval('.spin-n', e => e.textContent.trim() === '2 on the watchlist'), 'two films to spin');
     await pa.screenshot({ path: shots + ename + '-us.png' });

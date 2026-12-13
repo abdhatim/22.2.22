@@ -73,6 +73,62 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       await p.ctx.close();
     }
 
+    // ---- pull to refresh, in the app on the home screen: the latest from the server without a reload, or a reload into a new version
+    {
+      const m = world();
+      const p = await m.page(b, A);
+      await p.addInitScript(() => Object.defineProperty(navigator, 'standalone', { get: () => true, configurable: true }));
+      await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(p);
+      /* a finger: touchstart, ten moves down by `dist`, touchend; says whether the page was held still */
+      const pull = (dist, x = 200, y = 300) => p.evaluate(([dist, x, y]) => {
+        const t = document.elementFromPoint(x, y);
+        const fire = (type, cy) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: type === 'touchend' ? [] : [{ clientX: x, clientY: cy }] }); t.dispatchEvent(e); return e.defaultPrevented; };
+        fire('touchstart', y); let held = false;
+        for (let i = 1; i <= 10; i++) held = fire('touchmove', y + dist * i / 10) || held;
+        fire('touchend', y + dist); return held;
+      }, [dist, x, y]);
+      const matrix = () => m.db.movies.push({ tmdb_id: 603, status: 'watched', details: { title: 'The Matrix', year: '1999', poster: null }, added_by: B, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
+      await p.evaluate(() => { window.stayed = true; });
+      matrix();
+      ok(await pull(80) && true, 'a pull down at the top holds the page still');
+      await wait(900);
+      ok(!(await p.textContent('#grid')).includes('The Matrix'), 'a short pull does nothing');
+      await pull(260);
+      ok(await p.$eval('.pull', e => e.classList.contains('spin')), 'a long pull: the arrow spins');
+      await p.waitForFunction(() => document.querySelector('#grid').textContent.includes('The Matrix'), null, { timeout: 5000 }).catch(() => {});
+      ok((await p.textContent('#grid')).includes('The Matrix'), 'and her new film comes in');
+      await wait(700);
+      ok(await p.evaluate(() => window.stayed === true), 'without reloading the page');
+      await p.waitForFunction(() => getComputedStyle(document.querySelector('.pull')).opacity === '0', null, { timeout: 3000 }).catch(() => {});
+      const gone = await p.$eval('.pull', e => [e.className, getComputedStyle(e).opacity, e.style.transform].join(' '));
+      ok(/^pull back 0 /.test(gone), 'and the arrow goes away ' + gone);
+      // scrolled down, or on the map, a pull is the page's own
+      await p.evaluate(() => { document.body.style.minHeight = '3000px'; scrollTo(0, 400); });
+      ok(!(await pull(260)), 'scrolled down: a pull is an ordinary scroll');
+      await p.evaluate(() => { document.body.style.minHeight = ''; scrollTo(0, 0); });
+      await p.goto(BASE + '#/map', { waitUntil: 'commit' }); await p.waitForSelector('.map-box'); await wait(600);
+      const box = await p.$eval('.map-box', e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
+      ok(!(await pull(260, box[0], box[1])), 'on the map, a drag moves the map');
+      // a new version is out: the pull reloads into it
+      await p.goto(BASE + '#/film', { waitUntil: 'commit' }); await p.waitForSelector('#grid .ticket'); await wait(400);
+      await p.route(u => /\/(index\.html)?$/.test(new URL(u).pathname), async r => {
+        if (r.request().resourceType() !== 'fetch') return r.continue();
+        const res = await r.fetch(); r.fulfill({ response: res, body: (await res.text()).replace(/app\.js\?v=[\w.-]+/, 'app.js?v=next') });
+      });
+      const reloaded = p.waitForEvent('framenavigated', { timeout: 6000 }).then(() => true, () => false);
+      await pull(260);
+      ok(await reloaded, 'a new version is out: the pull reloads the page into it');
+      await p.waitForSelector('#grid .ticket'); await wait(300);
+      ok(await p.evaluate(() => window.stayed === undefined), 'a fresh page');
+      ok(!p.errors.length, 'no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+      // in a browser tab the browser has its own pull to refresh
+      const q = await world().page(b, A);
+      await q.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(q);
+      ok(!(await q.evaluate(() => { const t = document.elementFromPoint(200, 300); const fire = (type, cy) => { const e = new Event(type, { bubbles: true, cancelable: true }); Object.defineProperty(e, 'touches', { value: [{ clientX: 200, clientY: cy }] }); t.dispatchEvent(e); return e.defaultPrevented; }; fire('touchstart', 300); let h = false; for (let i = 1; i <= 10; i++) h = fire('touchmove', 300 + 26 * i) || h; return h; })) && !(await q.$('.pull')), 'in a browser tab: left to the browser');
+      await q.ctx.close();
+    }
+
     // ---- 2. the offline helper, with a connection that is up but never answers
     if (ename === 'chromium') {
       let hang = false;

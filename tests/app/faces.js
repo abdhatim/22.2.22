@@ -33,6 +33,42 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
     ok(await pa.$eval('#stage', e => e.classList.contains('off')), 'item pages have no stage');
     await pa.goto(BASE + '#/notes', { waitUntil: 'networkidle' }); await wait(500);
     ok(await pa.$eval('#stage', e => e.dataset.art === 'notes' && !e.classList.contains('off')), 'notebook stage holds the notepad');
+    // the same two of them on every tab: one frame for every drawing (art/source/frame.py), drawn in the same place at the same size
+    const fs = require('fs'), path = require('path');
+    const dims = fs.readdirSync(path.join(ROOT, 'art')).filter(f => /^couple-.*\.webp$/.test(f) && f !== 'couple-sofa.webp').map(f => {
+      const x = fs.readFileSync(path.join(ROOT, 'art', f));   /* VP8X header: width-1 and height-1, 24 bits each */
+      return x.toString('ascii', 12, 16) === 'VP8X' ? `${x.readUIntLE(24, 3) + 1}x${x.readUIntLE(27, 3) + 1}` : f + ' is not VP8X';
+    });
+    ok(new Set(dims).size === 1, 'every drawing is on one frame: ' + [...new Set(dims)]);
+    const [fw, fh] = dims[0].split('x').map(Number);
+    for (const [vw, vh, sel] of [[390, 844, '#mast-art .couple'], [1280, 900, '#stage .couple']]) {
+      await pa.setViewportSize({ width: vw, height: vh });
+      const boxes = [];
+      for (const hash of ['#/', '#/shows', '#/books', '#/notes', '#/map', '#/us']) {
+        await pa.goto(BASE + hash, { waitUntil: 'networkidle' }); await wait(400);
+        boxes.push(await pa.$eval(sel, e => {
+          const r = e.getBoundingClientRect(), s = getComputedStyle(e);
+          return s.display === 'none' ? 'hidden' : [r.left, r.top, r.width, r.height].map(Math.round).join(',') + ' ' + s.backgroundSize + ' ' + s.backgroundPosition;
+        }));
+      }
+      ok(new Set(boxes).size === 1 && boxes[0] !== 'hidden', `at ${vw} px the pair is the same size in the same place on every tab: ${[...new Set(boxes)].join(' | ')}`);
+      const ratio = await pa.$eval(sel, e => { const r = e.getBoundingClientRect(); return r.width / r.height; });
+      ok(vw < 640 || Math.abs(ratio - fw / fh) < .02, `and the box is the frame's shape (${ratio.toFixed(3)} vs ${(fw / fh).toFixed(3)})`);
+    }
+    // Elkanaba: the sofa is the one picture that reaches past the frame; the two of them on it are where they are everywhere else
+    for (const [vw, vh, sel] of [[390, 844, '#mast-art .couple'], [1280, 900, '#stage .couple']]) {
+      await pa.setViewportSize({ width: vw, height: vh });
+      await pa.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(400);
+      const g = await pa.$eval(sel, e => {
+        const r = e.getBoundingClientRect(), s = getComputedStyle(e, '::before'), own = getComputedStyle(e).backgroundImage;
+        return { own, img: s.backgroundImage, left: parseFloat(s.left) / r.width, width: parseFloat(s.width) / r.width, height: parseFloat(s.height) / r.height };
+      });
+      ok(g.own === 'none' && /couple-sofa\.webp/.test(g.img), `at ${vw} px Elkanaba shows the sofa picture instead (${g.img.slice(-30)})`);
+      ok(Math.abs(g.left + .12974) < .002 && Math.abs(g.width - 1.25144) < .002 && Math.abs(g.height - 1.05066) < .002, `and it sits on the frame the way sofa.py drew it: ${JSON.stringify(g)}`);
+    }
+    await pa.evaluate(() => document.documentElement.dataset.mode = 'evening');
+    ok(await pa.$eval('#stage .couple', e => getComputedStyle(e, '::before').backgroundImage.includes('couple-sofa.webp') && getComputedStyle(e).backgroundImage === 'none'), 'the same sofa picture at night (black hands on the white sofa)');
+    await pa.setViewportSize({ width: 390, height: 844 });
     ok(!pa.errors.length && !pb.errors.length, 'no page errors ' + pa.errors.concat(pb.errors));
     console.log(eng.name()); console.log(res.join('\n'));
     await b.close();

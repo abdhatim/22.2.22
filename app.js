@@ -2946,7 +2946,7 @@ function faceOf(uid) {
 const faceImg = f => `<img src="art/${f}.webp" alt="" draggable="false">`;
 const sealHtml = (uid, name) => { const f = faceOf(uid); return `<span class="seal${f ? ' face' : ''}" aria-hidden="true">${f ? faceImg(f) : esc(initial(name))}</span>`; };
 /* each section's pair of them, standing on the perforation */
-const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes', us: 'plain', map: 'travel' };
+const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes', us: 'sofa', map: 'travel' };
 function updateSeal() {
   const b = $('#btn-me'), f = state.me && faceOf(state.me.id);
   b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
@@ -3097,6 +3097,64 @@ function showAuth() {
 /* iPhones zoom the page with a pinch even when the viewport says not to; their gesture events let us say no.
    The map still pinches: Google Maps works from the touches, not from these. */
 for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
+/* pull down from the top of the page to refresh, in the app on the home screen (a browser tab has its own).
+   If a new version is out, the page reloads into it; otherwise the latest from the server comes in without a reload. */
+const installed = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
+const appVersion = html => ((html || '').match(/app\.js\?v=([\w.-]+)/) || [])[1] || '';
+async function newVersionOut() {
+  const mine = appVersion(($('script[src*="app.js"]') || {}).outerHTML);
+  const c = window.AbortController ? new AbortController() : null, t = c && setTimeout(() => c.abort(), 6000);
+  try {
+    const r = await fetch(location.href.split('#')[0], { cache: 'no-store', signal: c && c.signal });
+    const theirs = r.ok ? appVersion(await r.text()) : '';
+    return !!(mine && theirs && theirs !== mine);
+  } catch (e) { return false; } finally { clearTimeout(t); }
+}
+async function pullRefresh() {
+  if ('serviceWorker' in navigator) navigator.serviceWorker.getRegistration().then(r => r && r.update()).catch(() => {});
+  const [fresh] = await Promise.all([newVersionOut(), isCloud() ? refresh().catch(offline) : null, new Promise(r => setTimeout(r, 600))]);
+  if (fresh) { flushNote(); location.reload(); return new Promise(() => {}); }
+}
+function pullToRefresh() {
+  const PULL = 70, MAX = 110;
+  let y0 = null, x0 = 0, d = 0, busy = false, pulling = false, el = null;
+  const blocked = t => busy || !installed() || window.scrollY > 0 || document.documentElement.classList.contains('still') || !$('#modal').hidden ||
+    $('.greet, .wrap, .photo-ov, .ask-ov') || typing() || t.closest('.map-box, input, textarea, select, [contenteditable], .results');
+  const show = () => {
+    if (!el) { el = document.createElement('div'); el.className = 'pull'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg>'; document.body.appendChild(el); }
+    return el;
+  };
+  const put = () => { const e = show(); e.style.transform = `translate(-50%,${d - 52}px) rotate(${d * 3}deg)`; e.style.opacity = Math.min(1, d / PULL); e.classList.toggle('ready', d >= PULL); };
+  const done = () => { if (!el) return; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
+  document.addEventListener('touchstart', e => {
+    y0 = null;
+    if (e.touches.length !== 1 || blocked(e.target)) return;
+    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; d = 0; pulling = false;
+  }, { passive: true });
+  document.addEventListener('touchmove', e => {
+    if (y0 == null) return;
+    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
+    if (!pulling) {
+      if (dy === 0 && Math.abs(dx) <= 2) return;   /* not moved yet */
+      if (dy <= 0 || Math.abs(dx) > dy || window.scrollY > 0) { y0 = null; return; }   /* a scroll up or a sideways swipe: not ours */
+      pulling = true;
+    }
+    if (e.cancelable) e.preventDefault();   /* the page stays put (no bounce) while the arrow comes down */
+    d = Math.min(MAX, Math.max(0, dy - 8) * .5);
+    if (el) el.classList.remove('back');
+    put();
+  }, { passive: false });
+  const end = async () => {
+    if (y0 == null) return;
+    y0 = null;
+    if (d < PULL) { d = 0; done(); return; }
+    busy = true; d = 0;
+    const e = show(); e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,18px)'; e.style.opacity = 1;
+    try { await pullRefresh(); } finally { busy = false; done(); }
+  };
+  document.addEventListener('touchend', end);
+  document.addEventListener('touchcancel', () => { y0 = null; d = 0; done(); });
+}
 function wire() {
   $('#q').addEventListener('input', onSearch);
   /* arrows walk the results, Enter takes the first action of the highlighted one, Escape clears */
@@ -3155,6 +3213,7 @@ function wire() {
   setInterval(catchUp, 60000);
   document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); else catchUp(); });
   window.addEventListener('pagehide', () => flushNote());
+  pullToRefresh();
   document.addEventListener('focusout', () => setTimeout(() => {
     if (state.noteStale && state.route && state.route.v === 'note' && !noteDraft && !typing()) renderNote();
   }, 60));

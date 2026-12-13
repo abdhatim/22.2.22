@@ -109,11 +109,12 @@ and add what it does to `tests/lib/mock.js` and `tests/db/` so the tests know.
 
 The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
-Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` as below, to change them.
+Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
 
 To add a new outfit, for example a scarf for Films:
 
 1. Save her drawing as `art/source/couple-scarf.jpg`. Use a plain light background, with both of them side by side, as in the others.
 2. Run `python3 art/source/cut.py art/source/couple-scarf.jpg scarf`. This needs Pillow and numpy. It makes `art/couple-scarf.webp`, plus a night copy with light arms for the Evening show theme. Things they hold keep their own colours at night; only thin arm strokes turn light.
+   Then run `python3 art/source/frame.py`. It puts every drawing on one frame, so the two of them are the same size and in the same place on every page; if the frame changes size, it prints the new `aspect-ratio` for `.couple` in `style.css`.
 3. In `app.js`, set the section to it in `STAGE`, for example `film: 'scarf'`. Then add one line to `style.css` next to the glasses one:
    `[data-art="scarf"] .couple{--day:url(art/couple-scarf.webp);--night:url(art/couple-scarf-night.webp);}`

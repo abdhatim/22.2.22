@@ -95,12 +95,17 @@ a{color:inherit;text-decoration:none;}
 
 /* ---------- the two of them (her drawings): a lime and a clementine, holding hands ---------- */
 .couple{--day:url(art/couple-plain.webp);--night:url(art/couple-plain-night.webp);
-  display:block;aspect-ratio:1.91;background:var(--day) center bottom/contain no-repeat;}
+  display:block;aspect-ratio:871/454;background:var(--day) center bottom/contain no-repeat;}   /* the frame art/source/frame.py puts every pair on */
 [data-art="glasses"] .couple,.couple[data-art="glasses"]{--day:url(art/couple-glasses.webp);--night:url(art/couple-glasses-night.webp);}
 [data-art="beret"] .couple{--day:url(art/couple-beret.webp);--night:url(art/couple-beret-night.webp);}
 [data-art="shows"] .couple{--day:url(art/couple-shows.webp);--night:url(art/couple-shows-night.webp);}
 [data-art="notes"] .couple{--day:url(art/couple-notes.webp);--night:url(art/couple-notes-night.webp);}
 [data-art="travel"] .couple{--day:url(art/couple-travel.webp);--night:url(art/couple-travel-night.webp);}
+/* Elkanaba: the two of them on the sofa (art/source/sofa.py). They stand exactly where they do on every page; the sofa
+   reaches past the frame, so the picture sits on a layer that may spill out of the box. One picture, day and night. */
+[data-art="sofa"] .couple{--day:none;--night:none;}
+[data-art="sofa"] .couple::before{content:"";position:absolute;left:-12.974%;top:3.965%;width:125.144%;height:105.066%;
+  background:url(art/couple-sofa.webp) 0 0/100% 100% no-repeat;}
 :root[data-mode="evening"] .couple{background-image:var(--night);}
 /* each section's pair stands on the perforation, at its right end */
 .stage{position:relative;margin:0 var(--gutter);}
@@ -498,6 +503,16 @@ button.react-chip:hover{border-color:var(--accent);}
 .auth .primary{width:100%;}
 
 /* ---------- toast ---------- */
+/* pull to refresh (app on the home screen): a round arrow comes down from the top, turns red when letting go will refresh, spins while it does */
+.pull{position:fixed;left:50%;top:calc(env(safe-area-inset-top) + 6px);z-index:45;width:40px;height:40px;border-radius:50%;display:grid;place-items:center;
+  background:var(--paper-raised);border:1px solid var(--rule);box-shadow:0 6px 16px var(--shade-soft);color:var(--ink-soft);pointer-events:none;transform:translate(-50%,-52px);opacity:0;}
+.pull svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;}
+.pull.ready{color:var(--accent);}
+.pull.back{transition:transform .3s var(--ease-out),opacity .3s;}
+.pull.spin{color:var(--accent);}
+.pull.spin svg{animation:pull-spin .8s linear infinite;}
+@keyframes pull-spin{to{transform:rotate(360deg);}}
+@media (prefers-reduced-motion:reduce){.pull.spin svg{animation-duration:2.4s;}}
 .toast{position:fixed;left:50%;bottom:max(24px,calc(env(safe-area-inset-bottom) + 12px));transform:translate(-50%,16px);z-index:99;
   display:flex;align-items:center;gap:18px;opacity:0;transition:opacity .2s ease,transform .32s var(--ease-out);
   background:var(--ink);color:var(--paper);padding:11px 20px;border-radius:2px;max-width:90vw;
@@ -587,8 +602,8 @@ button.react-chip:hover{border-color:var(--accent);}
 @media (max-width:640px){
   .masthead{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand art actions" "search search search";column-gap:12px;}
   /* the drawing moves up between 22.2.22 and the seal, instead of a band of its own under the search */
-  .mast-art:not([hidden]){display:block;grid-area:art;align-self:center;min-width:0;height:clamp(46px,15vw,66px);}
-  .mast-art .couple{width:100%;height:100%;aspect-ratio:auto;}
+  .mast-art:not([hidden]){display:flex;justify-content:center;grid-area:art;align-self:center;min-width:0;height:clamp(46px,15vw,66px);}
+  .mast-art .couple{position:relative;flex:none;height:100%;}
   .masthead:has(> .searchbox[hidden]){row-gap:0;}
   .stage .couple{display:none;}
   .searchbox{justify-self:stretch;width:100%;}
