@@ -656,6 +656,8 @@ function route() {
   const stage = $('#stage');
   stage.dataset.art = STAGE[state.section] || 'plain';
   stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us' || r.v === 'map'));
+  /* on a phone the same drawing sits in the masthead, between 22.2.22 and the seal (style.css shows one or the other) */
+  const mast = $('#mast-art'); mast.dataset.art = stage.dataset.art; mast.hidden = stage.classList.contains('off');
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;

@@ -107,6 +107,7 @@ a{color:inherit;text-decoration:none;}
 .stage .perforation{margin:0;}
 .stage .couple{position:absolute;right:76px;bottom:4px;height:76px;pointer-events:none;}
 .stage.off .couple{display:none;}
+.mast-art{display:none;}
 .seal.face{overflow:hidden;}
 .seal.face img{display:block;width:80%;height:80%;object-fit:contain;pointer-events:none;}
 .mm b img{display:block;width:16px;height:16px;margin:0 -4px;}
@@ -584,13 +585,16 @@ button.react-chip:hover{border-color:var(--accent);}
 }
 
 @media (max-width:640px){
-  .masthead{grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"brand actions" "search search";}
+  .masthead{grid-template-columns:auto minmax(0,1fr) auto;grid-template-areas:"brand art actions" "search search search";column-gap:12px;}
+  /* the drawing moves up between 22.2.22 and the seal, instead of a band of its own under the search */
+  .mast-art:not([hidden]){display:block;grid-area:art;align-self:center;min-width:0;height:clamp(46px,15vw,66px);}
+  .mast-art .couple{width:100%;height:100%;aspect-ratio:auto;}
+  .masthead:has(> .searchbox[hidden]){row-gap:0;}
+  .stage .couple{display:none;}
   .searchbox{justify-self:stretch;width:100%;}
   .brand .num{font-size:30px;}
   .actions{gap:16px;}
   .programme{padding-top:22px;}
-  .stage:not(.off){padding-top:58px;}
-  .stage .couple{right:4px;height:64px;}
   .tabs{gap:24px;}
   .tab{font-size:23px;}
   .tabs.three{display:grid;grid-template-columns:repeat(3,auto);justify-content:space-between;width:100%;gap:0 10px;}
@@ -1049,7 +1053,7 @@ html.still,html.still body{overflow:hidden;}
 .sugg .pl-t b{font-size:17px;}
 @media (max-width:640px){
   .mapv{padding:10px 0 24px;}
-  .map-box{height:max(360px,calc(100dvh - 254px - env(safe-area-inset-bottom)));border-radius:0;box-shadow:none;border-block:1px solid var(--rule);}
+  .map-box{height:max(360px,calc(100dvh - 123px - clamp(46px,15vw,66px) - env(safe-area-inset-bottom)));border-radius:0;box-shadow:none;border-block:1px solid var(--rule);}
   .map-search{top:8px;left:8px;right:60px;max-width:none;}
   .map-sugg{max-height:calc(100dvh - 300px);}
   .map-me{top:8px;right:8px;}
