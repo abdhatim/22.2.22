@@ -1,0 +1,6 @@
+# Supabase CLI settings. Migrations are in migrations/, edge functions in functions/.
+project_id = "lhztpupsvilbewiodinx"
+
+[functions.notify]
+# the database calls it with PUSH_SECRET instead of a user token
+verify_jwt = false

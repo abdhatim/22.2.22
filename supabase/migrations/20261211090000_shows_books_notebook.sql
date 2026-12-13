@@ -1,6 +1,5 @@
--- 22.2.22 v2: TV shows, books, the shared notebook and names for each other.
--- Run once in Supabase: SQL Editor -> New query -> paste all of this -> Run.
--- It only adds new tables. Your films and their reviews are not touched.
+-- TV shows, books, the shared notebook and names for each other.
+-- Only adds tables; films and their reviews are not touched.
 
 -- ---------- TV shows (where you stopped is shared, you watch together) ----------
 create table if not exists shows (

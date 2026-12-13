@@ -1,0 +1,20 @@
+{
+  "name": "22.2.22",
+  "private": true,
+  "description": "A diary for two: films, shows, books and a shared notebook. Static site, no build step; this file is only for the tests.",
+  "scripts": {
+    "test": "node tests/run.js",
+    "test:layout": "node tests/run.js --layout",
+    "test:all": "node tests/run.js --all",
+    "shots": "node tests/tools/tour.js",
+    "serve": "node tests/tools/serve.js"
+  },
+  "engines": {
+    "node": ">=22.18"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "0.2.17",
+    "axe-core": "4.14.1",
+    "playwright": "1.66.0"
+  }
+}

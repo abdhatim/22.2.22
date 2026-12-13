@@ -1,4 +1,4 @@
--- Run this once in Supabase: SQL Editor -> New query -> paste -> Run.
+-- Films and their reviews: the shared list, one review per person per film.
 
 create table if not exists movies (
   tmdb_id    bigint primary key,

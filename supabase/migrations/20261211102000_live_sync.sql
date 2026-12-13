@@ -1,8 +1,5 @@
--- 22.2.22 · live sync
--- Lets each phone hear about the other's changes the moment they happen,
--- instead of on the next minute-by-minute check.
--- Safe to run more than once. It only switches on change notifications:
--- no tables, rows or permissions are touched, and row level security still decides who sees what.
+-- Live sync: each phone hears about the other's changes the moment they happen.
+-- Only switches on change notifications; row level security still decides who sees what.
 
 do $$
 declare t text;

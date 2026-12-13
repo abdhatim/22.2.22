@@ -1,0 +1,137 @@
+// The fixes from the code review: Undo keeps a review's replies, spoilers hide replies, bookmark moves are not news,
+// a slow greeting is still shown, signing out stops notifications, another account's old phone address, overlays share one lock.
+const { chromium, webkit } = require('playwright'); const { world, A, B } = require('../lib/world'); const { BASE, FIXTURES, ROOT, TMDB_KEY, shots: shotsDir } = require('../lib/paths');
+const wait = ms => new Promise(r => setTimeout(r, ms));
+const KEY = 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U';
+const t = (d, h = 18) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
+/* a push service whose first address is one the other account left on this phone */
+const FAKE = `(() => {
+  let permission = 'granted', sub = null, n = 0;
+  window.Notification = function () {}; Object.defineProperty(Notification, 'permission', { get: () => permission });
+  Notification.requestPermission = async () => permission;
+  window.PushManager = function () {};
+  const pm = {
+    getSubscription: async () => sub,
+    subscribe: async () => { const ep = n++ === 0 ? 'https://push.example/taken' : 'https://push.example/new' + n; sub = { endpoint: ep, toJSON() { return { endpoint: ep, keys: { p256dh: 'P', auth: 'A' } }; }, unsubscribe: async () => { sub = null; return true; } }; return sub; },
+  };
+  Object.defineProperty(navigator, 'serviceWorker', { value: { addEventListener() {}, register: async () => ({}), getRegistration: async () => ({ pushManager: pm }) }, configurable: true });
+})();`;
+(async () => {
+  let fails = 0;
+  for (const [ename, eng] of [['chromium', chromium], ['webkit', webkit]]) {
+    const b = await eng.launch(); const res = [];
+    const ok = (c, msg) => { res.push((c ? 'ok   ' : 'FAIL ') + msg); if (!c) fails++; };
+    const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10, 10); await wait(500); } };
+
+    // ---- 1. deleting my review, then Undo: the server never lost it, so her reply under it stays
+    {
+      const m = world();
+      m.db.review_replies.push({ id: 'h1', kind: 'film', item_id: '666277', review_user: A, user_id: B, user_name: 'Lina', body: 'Agreed', created_at: t(5) });
+      const p = await m.page(b, A); await p.goto(BASE + '#/film/666277', { waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      await p.click('#r-del'); await wait(500);
+      ok(await p.$(`.review[data-ru="${A}"] #r-del`) === null, 'review: gone from the screen');
+      ok(m.db.reviews.some(r => r.user_id === A && r.tmdb_id === 666277), 'review: still on the server during Undo');
+      await p.click('.toast-act'); await wait(500);
+      ok(await p.$('#r-del') !== null && await p.$eval(`.review[data-ru="${A}"]`, e => e.textContent.includes('Agreed')), 'review: Undo brings it back with her reply');
+      await p.click('#r-del'); await wait(7300);
+      ok(!m.db.reviews.some(r => r.user_id === A && r.tmdb_id === 666277), 'review: without Undo, deleted after the window');
+      // closing the app mid-Undo still deletes (the outbox keeps it)
+      m.db.review_replies.push({ id: 'mine1', kind: 'film', item_id: '666277', review_user: B, user_id: A, user_name: 'Sakr', body: 'Mine', created_at: t(6) });
+      await p.reload({ waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      await p.click('[data-unreply="mine1"]'); await wait(300);
+      await p.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await wait(1200);
+      ok(!m.db.review_replies.some(x => x.id === 'mine1'), 'leaving the app mid-Undo sends the delete');
+      ok(p.errors.length === 0, 'review: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
+
+    // ---- 2. spoilers hide the replies under them
+    {
+      const m = world();
+      m.db.show_progress.push({ user_id: B, tmdb_id: 1396, season: 2, episode: 7, updated_at: t(8) });
+      m.db.show_reviews.push({ tmdb_id: 1396, user_id: B, user_name: 'Lina', stars: 5, review: 'The desert episode', season: 2, episode: 7, updated_at: t(8) });
+      m.db.review_replies.push({ id: 's1', kind: 'show', item_id: '1396', review_user: B, user_id: B, user_name: 'Lina', body: 'the twins!!', created_at: t(8, 19) });
+      const p = await m.page(b, A); await p.goto(BASE + '#/show/1396', { waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      const her = `.review[data-ru="${B}"]`;
+      ok(!(await p.$eval(her, e => e.textContent.includes('twins'))), 'spoiler: her reply is hidden with the review');
+      await p.click(`${her} .spoil-btn`); await wait(400);
+      ok(await p.$eval(her, e => e.textContent.includes('twins') && e.textContent.includes('desert')), 'spoiler: Show reveals both');
+      // stars only, but a reply that may spoil
+      m.db.show_reviews.find(r => r.user_id === B && r.tmdb_id === 1396).review = null;
+      await p.reload({ waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      ok(await p.$(`${her} .spoil-replies`) !== null && !(await p.$eval(her, e => e.textContent.includes('twins'))), 'spoiler: stars only, replies hidden behind a button');
+      await p.click(`${her} .spoil-replies`); await wait(400);
+      ok(await p.$eval(her, e => e.textContent.includes('twins')), 'spoiler: and the button shows them');
+      ok(p.errors.length === 0, 'spoiler: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
+
+    // ---- 3. her bookmark moving is not news; her words changing is
+    {
+      const m = world();
+      const p = await m.page(b, A); await p.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(800);
+      await p.evaluate(([uid, base]) => localStorage.setItem('2222.seen', JSON.stringify({ uid, base, at: {} })), [A, Date.parse(t(1))]);
+      const br = m.db.book_reviews.find(r => r.user_id === B);
+      br.page = 80; br.review = null; br.stars = null; br.updated_at = new Date().toISOString();
+      await p.goto(BASE + '#/books', { waitUntil: 'networkidle' }); await p.reload({ waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      ok(await p.$(`a.ticket[href*="${br.book_id}"] .fresh-dot`) === null, 'book: a bookmark alone is not new');
+      br.review = 'Halfway and I love it'; br.updated_at = new Date().toISOString();
+      await p.reload({ waitUntil: 'networkidle' }); await wait(1000);
+      ok(await p.$(`a.ticket[href*="${br.book_id}"] .fresh-dot`) !== null, 'book: her new words are');
+      await p.goto(BASE + '#/book/' + br.book_id, { waitUntil: 'networkidle' }); await wait(900);
+      ok(await p.$eval(`.review[data-ru="${B}"]`, e => !!e.querySelector('.new-tag')), 'book: and get the New tag');
+      await p.goto(BASE + '#/books', { waitUntil: 'networkidle' }); await wait(600);
+      br.page = 120; br.updated_at = new Date(Date.now() + 1000).toISOString();
+      await p.reload({ waitUntil: 'networkidle' }); await wait(1000);
+      ok(await p.$(`a.ticket[href*="${br.book_id}"] .fresh-dot`) === null, 'book: after looking, her next bookmark move is not new');
+      await p.goto(BASE + '#/book/' + br.book_id, { waitUntil: 'networkidle' }); await wait(900);
+      ok(await p.$eval(`.review[data-ru="${B}"]`, e => !e.querySelector('.new-tag')), 'book: and her review has no New tag');
+      ok(p.errors.length === 0, 'book: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
+
+    // ---- 4. a slow greeting is still shown
+    {
+      const m = world();
+      m.db.greetings.push({ id: 'g1', author: A, body: 'Slow but here', created_at: t(9) });
+      const p = await m.page(b, B);
+      await p.route('**/rpc/pick_greeting', async r => { await wait(6500); r.fallback(); });
+      await p.goto(BASE + '#/', { waitUntil: 'networkidle' }).catch(() => {}); await wait(8500);
+      ok(await p.$eval('.greet-note', e => e.textContent === 'Slow but here').catch(() => false), 'greeting: shown even after 6.5 s');
+      await p.ctx.close();
+    }
+
+    // ---- 5. notifications: another account's old address, and signing out
+    {
+      const m = world();
+      m.db.push_subscriptions.push({ endpoint: 'https://push.example/taken', user_id: B, p256dh: 'x', auth: 'y' });
+      const p = await m.page(b, A, { push: KEY }); await p.addInitScript(FAKE);
+      await p.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      await p.click('#push-btn'); await wait(1200);
+      const mine = m.db.push_subscriptions.filter(x => x.user_id === A);
+      ok(mine.length === 1 && mine[0].endpoint.startsWith('https://push.example/new'), 'push: an address taken by the other account gets a fresh one: ' + JSON.stringify(mine));
+      ok(await p.$eval('#push-state', e => e.textContent === 'On for this phone.'), 'push: and it is on');
+      await p.click('#pf-out'); await wait(1500);
+      ok(!m.db.push_subscriptions.some(x => x.user_id === A), 'push: signing out forgets this phone');
+      ok(m.db.push_subscriptions.some(x => x.user_id === B), 'push: the other account is untouched');
+      await p.ctx.close();
+    }
+
+    // ---- 6. overlays share one lock: closing one leaves the page still while another is open
+    {
+      const m = world(); for (const mv of m.db.movies) mv.added_by = A;
+      const p = await m.page(b, A); await p.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      await p.click('#wrap-go'); await wait(500);
+      const still = () => p.evaluate(() => getComputedStyle(document.body).overflow === 'hidden');
+      ok(await still(), 'lock: wrapped holds the page still');
+      await p.keyboard.press('Escape'); await wait(400);
+      ok(!(await still()), 'lock: closing the last overlay frees the page');
+      ok(p.errors.length === 0, 'lock: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
+    console.log('--', ename); console.log(res.join('\n'));
+    await b.close();
+  }
+  console.log(fails ? fails + ' failed' : 'all passed');
+  process.exit(fails ? 1 : 0);
+})();

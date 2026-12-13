@@ -65,7 +65,7 @@ const state = {
   items: { film: new Map(), show: new Map(), book: new Map() },
   revs: { film: [], show: [], book: [] },
   ticket: { film: new Map(), show: new Map(), book: new Map() },
-  notes: new Map(), people: new Map(), missing: new Set(),
+  notes: new Map(), people: new Map(), missing: new Set(), reacts: [], replies: [], replyOpen: null, greetings: [], news: new Map(), pageSeen: null, mems: new Map(), prog: new Map(), memEdit: null, memDraft: null, places: new Map(),
   tab: Object.fromEntries(Object.entries(KINDS).map(([k, K]) => [k, K.statuses.includes(localGet(tabKey(k))) ? localGet(tabKey(k)) : K.statuses[0]])),
   sort: 'recent', filter: '', noteFilter: '', section: 'film', chromeFor: null,
   me: null, user: null, store: null,
@@ -88,6 +88,7 @@ function applyMode() {
   const dark = pref === 'evening' || (pref === 'auto' && darkQuery && darkQuery.matches);
   document.documentElement.dataset.mode = dark ? 'evening' : 'matinee';
   $('meta[name="theme-color"]').setAttribute('content', dark ? '#140D0E' : '#F2ECE1');
+  if (state.route && state.route.v === 'map') startMap();   /* the map's colours follow */
 }
 if (darkQuery && darkQuery.addEventListener) darkQuery.addEventListener('change', () => { if (modePref() === 'auto') applyMode(); });
 
@@ -201,7 +202,7 @@ const keyVal = (kind, id) => KINDS[kind].num ? Number(id) : String(id);
 function fromRow(kind, r) {
   const K = KINDS[kind];
   return { kind, id: String(r[K.key]), status: r.status, details: r.details || {}, date: r[K.dateCol] || null,
-    created_at: r.created_at || null, season: r.season ?? null, episode: r.episode ?? null };
+    created_at: r.created_at || null, season: r.season ?? null, episode: r.episode ?? null, added_by: r.added_by || null };
 }
 function toRow(kind, it) {
   const K = KINDS[kind];
@@ -212,11 +213,12 @@ function toRow(kind, it) {
 }
 function revFrom(kind, r) {
   return { id: String(r[KINDS[kind].key]), user_id: r.user_id, user_name: r.user_name, stars: r.stars == null ? null : Number(r.stars),
-    review: r.review || null, page: r.page ?? null, finished: !!r.finished, updated_at: r.updated_at };
+    review: r.review || null, page: r.page ?? null, finished: !!r.finished, updated_at: r.updated_at, season: r.season ?? null, episode: r.episode ?? null };
 }
 function revTo(kind, v) {
   const row = { [KINDS[kind].key]: keyVal(kind, v.id), user_id: v.user_id, user_name: v.user_name, stars: v.stars, review: v.review, updated_at: v.updated_at };
   if (kind === 'book') { row.page = v.page; row.finished = !!v.finished; }
+  if (kind === 'show' && progOn()) { row.season = v.season ?? null; row.episode = v.episode ?? null; }
   return row;
 }
 
@@ -280,9 +282,42 @@ function flushOutbox() {
   })().finally(() => { flushing = null; });
   return flushing;
 }
+/* ---------- deletes that wait out their Undo ---------- */
+/* the server hears about a delete only once Undo is gone, so Undo just puts it back on screen:
+   nothing to rebuild (the database clears a review's reactions and replies with it) and no second notification */
+const HOLD_MS = 6500; /* a little longer than the Undo toast */
+const held = new Map();
+function hold(w) {
+  const id = uuid();
+  held.set(id, { w, timer: setTimeout(() => sendHeld(id), HOLD_MS) });
+  return id;
+}
+/* Undo: true if the write had not gone out yet */
+function unhold(id) {
+  const h = held.get(id); if (!h) return false;
+  clearTimeout(h.timer); held.delete(id); return true;
+}
+function sendHeld(id) {
+  const h = held.get(id); if (!h) return Promise.resolve();
+  clearTimeout(h.timer); held.delete(id);
+  const { w } = h;
+  return (w.op === 'upsert' ? state.store.upsert(w.table, w.row, w.keys) : state.store.remove(w.table, w.match))
+    .catch(e => { toast('Could not delete: ' + why(e)); refresh().catch(offline); });
+}
+const sendAllHeld = () => Promise.all([...held.keys()].map(sendHeld));
+/* closing the app mid-Undo: the write goes in the outbox, which survives the page */
+function stashHeld() {
+  if (!held.size) return;
+  if (!isCloud()) { sendAllHeld(); return; }
+  for (const [id, h] of held) { clearTimeout(h.timer); held.delete(id); outbox.push({ ...h.w, uid: state.me.id }); }
+  flushOutbox().catch(() => {});
+}
+window.addEventListener('pagehide', stashHeld);
+document.addEventListener('visibilitychange', () => { if (document.hidden) stashHeld(); });
+
 /* what we show includes what is still waiting to go out */
 function overlay(T) {
-  const q = outbox.mine(); if (!q.length) return T;
+  const q = [...outbox.mine(), ...[...held.values()].map(h => h.w)]; if (!q.length) return T;
   const out = { ...T };
   for (const w of q) {
     const rows = out[w.table]; if (!rows) continue;
@@ -301,7 +336,7 @@ function overlay(T) {
 
 /* ---------- storage: Supabase (shared) ---------- */
 let sb = null;
-/* the other phone's changes arrive the moment they happen (needs supabase-v3.sql); the minute-by-minute check stays as a fallback */
+/* the other phone's changes arrive the moment they happen (needs the live_sync migration); the minute-by-minute check stays as a fallback */
 let liveT = null, live = null;
 function listen() {
   if (live || !sb || !sb.channel) return;
@@ -451,6 +486,8 @@ const isCloud = () => state.store && state.store.kind === 'cloud';
 const blocked = table => isCloud() && state.missing.has(table);
 const itemHref = it => `#/${it.kind}/${encodeURIComponent(it.id)}`;
 const ticketLabel = it => 'No. ' + String(state.ticket[it.kind].get(it.id) || 0).padStart(3, '0');
+/* who put it on our list (shared mode: the database fills it in on every add) */
+const addedBy = it => isCloud() && it.added_by ? it.added_by : null;
 const years = d => !d.year ? '' : d.end_year ? (d.end_year === d.year ? d.year : `${d.year}–${d.end_year}`) : `${d.year}–`;
 const plural = (n, one, many) => `${n} ${n === 1 ? one : many}`;
 function art(kind, d, size) {
@@ -483,7 +520,7 @@ function computeTickets() {
 }
 
 /* ---------- loading ---------- */
-const TABLES = ['movies', 'reviews', 'shows', 'show_reviews', 'books', 'book_reviews', 'notes', 'profiles'];
+const TABLES = ['movies', 'reviews', 'shows', 'show_reviews', 'books', 'book_reviews', 'notes', 'profiles', 'review_reactions', 'review_replies', 'greetings', 'memories', 'show_progress', 'places'];
 const isMissing = e => /PGRST205|42P01/.test((e && e.code) || '') || /does not exist|could not find the table/i.test((e && e.message) || '');
 /* the last copy we saw is kept on the phone, so the app opens instantly (and offline) and then catches up */
 const CACHE_KEY = '2222.cache';
@@ -521,6 +558,12 @@ function apply(T) {
     state.items[kind] = new Map((T[K.table] || []).map(r => { const it = fromRow(kind, r); return [it.id, it]; }));
     state.revs[kind] = (T[K.rtable] || []).map(r => revFrom(kind, r));
   }
+  state.greetings = (T.greetings || []).slice().sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)));
+  state.reacts = (T.review_reactions || []).map(x => ({ ...x, item_id: String(x.item_id) }));
+  state.replies = (T.review_replies || []).map(x => ({ ...x, item_id: String(x.item_id) })).sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+  state.mems = new Map((T.memories || []).map(x => [`${x.kind}:${x.item_id}`, { ...x, item_id: String(x.item_id) }]));
+  state.prog = new Map((T.show_progress || []).map(x => [`${x.user_id}:${x.tmdb_id}`, x]));
+  state.places = new Map((T.places || []).map(x => [x.id, { ...x, lat: Number(x.lat), lng: Number(x.lng) }]));
   const localOnly = [...state.notes.values()].filter(n => n.local);
   state.notes = new Map((T.notes || []).map(n => [n.id, { ...n, title: n.title || '', body: n.body || '' }]));
   for (const n of localOnly) if (!state.notes.has(n.id)) state.notes.set(n.id, n);
@@ -531,9 +574,12 @@ function apply(T) {
   for (const p of T.profiles || []) state.people.set(p.user_id, { name: p.name || (state.people.get(p.user_id) || {}).name || '', seen: p.updated_at || '', pronoun: p.pronoun || null });
   for (const kind of Object.keys(KINDS)) for (const r of state.revs[kind]) seen(r.user_id, r.updated_at);
   for (const n of state.notes.values()) seen(n.updated_by, n.updated_at);
+  for (const x of state.replies) seen(x.user_id, x.created_at);
   state.people.set(state.me.id, { ...(state.people.get(state.me.id) || {}), name: state.me.name });
   updateSeal();
   computeTickets();
+  computeNews();
+  dots();
   paint();
 }
 /* fresh data never yanks a field out from under you: pages you are typing on wait */
@@ -544,6 +590,8 @@ function paint() {
   else if (r.v === 'item' && !state.dirty && !typing()) renderItem();
   else if (r.v === 'notes') renderNotes();
   else if (r.v === 'note' && ((!state.dirty && !typing()) || (!state.notes.has(r.id) && !noteDraft))) renderNote();
+  else if (r.v === 'us' && !spin.busy) renderUs();
+  else if (r.v === 'map') paintMap();
 }
 function skeleton() {
   $('#grid').innerHTML = Array.from({ length: 6 }, () => '<div class="ticket skel" aria-hidden="true"><div class="face-top"><div class="art"></div></div><div class="face-bottom"><i></i><i></i><i></i></div></div>').join('');
@@ -551,13 +599,15 @@ function skeleton() {
 }
 
 /* ---------- routing ---------- */
-const VIEWS = { list: '#view-list', item: '#view-film', notes: '#view-notes', note: '#view-note', profile: '#view-profile' };
+const VIEWS = { list: '#view-list', item: '#view-film', notes: '#view-notes', note: '#view-note', profile: '#view-profile', us: '#view-us', map: '#view-map' };
 function parseRoute() {
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
   if (KINDS[page] && arg) return { v: 'item', kind: page, id: decodeURIComponent(arg) };
   if (page === 'note' && arg) return { v: 'note', id: decodeURIComponent(arg) };
   if (page === 'notes') return { v: 'notes' };
   if (page === 'profile') return { v: 'profile' };
+  if (page === 'us') return { v: 'us' };
+  if (page === 'map') return arg ? { v: 'map', id: decodeURIComponent(arg) } : { v: 'map' };
   return { v: 'list', kind: page === 'shows' ? 'show' : page === 'books' ? 'book' : 'film' };
 }
 const scrollKey = r => r.v === 'notes' ? 'notes' : r.kind;
@@ -565,21 +615,30 @@ function route() {
   const prev = state.route, r = parseRoute();
   if (prev && (prev.v === 'list' || prev.v === 'notes')) state.scroll[scrollKey(prev)] = window.scrollY;
   if (prev && prev.v === 'note' && !(r.v === 'note' && r.id === prev.id)) leaveNote(prev.id);
-  if (!prev || prev.v !== r.v || prev.id !== r.id || prev.kind !== r.kind) { state.editing = false; state.dirty = false; }
+  if (!prev || prev.v !== r.v || prev.id !== r.id || prev.kind !== r.kind) {
+    if (state.memDraft && state.memDraft.preview) URL.revokeObjectURL(state.memDraft.preview);
+    state.editing = false; state.dirty = false; state.memEdit = null; state.memDraft = null;
+  }
   const prevSection = state.section;
   state.route = r;
-  if (r.kind) state.section = r.kind; else if (r.v === 'notes' || r.v === 'note') state.section = 'notes';
+  if (r.kind) state.section = r.kind; else if (r.v === 'notes' || r.v === 'note') state.section = 'notes'; else if (r.v === 'us' || r.v === 'map') state.section = r.v;
+  /* what was new on this page when you opened it stays marked while you are on it */
+  if (r.v === 'item' || r.v === 'note') {
+    const key = r.v === 'note' ? 'note:' + r.id : `${r.kind}:${r.id}`;
+    if (!state.pageSeen || state.pageSeen.key !== key) state.pageSeen = { key, t: seenAt(key), sig: { ...((seenStore().sig || {})[key] || {}) } };
+  }
+  else state.pageSeen = null;
   chrome();
   const stage = $('#stage');
   stage.dataset.art = STAGE[state.section] || 'plain';
-  stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes'));
+  stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us'));
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
   if (r.v === 'list') { render({ animate: !prev || prevSection !== state.section }); window.scrollTo(0, returning ? state.scroll[r.kind] || 0 : 0); }
   else if (r.v === 'notes') { renderNotes({ animate: !returning }); window.scrollTo(0, returning ? state.scroll.notes || 0 : 0); }
   else {
-    if (r.v === 'item') renderItem(); else if (r.v === 'note') renderNote(); else renderProfile();
+    if (r.v === 'item') renderItem(); else if (r.v === 'note') renderNote(); else if (r.v === 'us') renderUs(); else if (r.v === 'map') renderMap(); else renderProfile();
     window.scrollTo(0, 0);
   }
   document.title = pageTitle(r);
@@ -595,6 +654,8 @@ function pageTitle(r) {
   if (r.v === 'item') { const it = state.items[r.kind].get(r.id); return it ? `${it.details.title} · ${brand}` : brand; }
   if (r.v === 'notes') return `Notebook · ${brand}`;
   if (r.v === 'note') { const n = state.notes.get(r.id); return `${(n && n.title.trim()) || 'Untitled'} · ${brand}`; }
+  if (r.v === 'us') return `Us · ${brand}`;
+  if (r.v === 'map') return `Map · ${brand}`;
   return `Profile · ${brand}`;
 }
 function setMorph(el) {
@@ -614,15 +675,15 @@ function navigate() {
 function goBack() {
   if (state.navigated) { history.back(); return; }
   const r = state.route;
-  location.hash = r.v === 'note' ? '#/notes' : r.kind ? KINDS[r.kind].list : state.section === 'notes' ? '#/notes' : KINDS[state.section].list;
+  location.hash = r.v === 'note' ? '#/notes' : r.kind ? KINDS[r.kind].list : KINDS[state.section] ? KINDS[state.section].list : '#/' + state.section;
 }
 const back = (text = '← Back to the list') => `<button class="back label" data-back>${text}</button>`;
 
 /* the masthead follows the section you are in */
 function chrome() {
-  const sec = state.section, media = sec !== 'notes', away = state.route && state.route.v === 'profile';
+  const sec = state.section, media = !!KINDS[sec], v = state.route && state.route.v, away = v === 'profile' || v === 'us' || v === 'map';
   $$('.sections a').forEach(a => {
-    const on = !away && a.dataset.sec === sec;
+    const on = v !== 'profile' && a.dataset.sec === sec;
     a.classList.toggle('on', on);
     if (on) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current');
   });
@@ -644,7 +705,7 @@ function render(opts = {}) {
   const all = [...state.items[kind].values()];
   const tabs = $('#tabs');
   tabs.className = 'tabs' + (K.statuses.length > 2 ? ' three' : '');
-  tabs.innerHTML = K.statuses.map(s => `<button class="tab${s === state.tab[kind] ? ' on' + (opts.tabMoved ? ' slid' : '') : ''}" data-tab="${s}" aria-pressed="${s === state.tab[kind]}">${esc(K.tab[s])}<sup>${all.filter(m => m.status === s).length}</sup></button>`).join('');
+  tabs.innerHTML = K.statuses.map(s => `<button class="tab${s === state.tab[kind] ? ' on' + (opts.tabMoved ? ' slid' : '') : ''}" data-tab="${s}" aria-pressed="${s === state.tab[kind]}">${esc(K.tab[s])}<sup>${all.filter(m => m.status === s).length}</sup>${all.some(m => m.status === s && itemNew(m)) ? '<i class="fresh-dot" aria-hidden="true"></i><span class="sr-only">, something new</span>' : ''}</button>`).join('');
   $('#list-h').textContent = K.name;
 
   const f = state.filter.trim().toLowerCase();
@@ -701,11 +762,12 @@ function bookmarks(it) {
 function ticketCard(it, i) {
   const d = it.details;
   const marks = it.kind === 'book' && it.status === 'reading' ? bookmarks(it) : [];
-  return `<a class="ticket k-${it.kind}" href="${itemHref(it)}" style="--i:${Math.min(i, 12)}">
-    <div class="face-top">${artBox(it.kind, d, 'card')}</div>
+  const fresh = itemNew(it);
+  return `<a class="ticket k-${it.kind}${fresh ? ' fresh' : ''}" href="${itemHref(it)}" style="--i:${Math.min(i, 12)}">
+    <div class="face-top">${artBox(it.kind, d, 'card')}${fresh ? '<i class="fresh-dot" aria-hidden="true"></i>' : ''}</div>
     <div class="face-bottom">
-      <div class="stub-row label"><span>${ticketLabel(it)}</span>${stubRight(it)}</div>
-      <h3 class="title">${bdi(d.title)}</h3>
+      <div class="stub-row label"><span class="stub-no">${addedBy(it) ? miniSeal(addedBy(it)) : ''}${ticketLabel(it)}</span>${stubRight(it)}</div>
+      <h3 class="title">${bdi(d.title)}${fresh ? `<span class="sr-only">, new from ${esc(nameOf(newsBy(it)))}</span>` : ''}</h3>
       <div class="meta">${metaHtml(it)}</div>
       ${marks.length ? `<div class="mini-marks">${marks.map(m => `<span class="mm" title="${esc(m.name)}: ${m.p}%"><b>${faceOf(m.uid) ? faceImg(faceOf(m.uid)) : esc(initial(m.name))}</b><i><s style="width:${m.p}%"></s></i></span>`).join('')}</div>` : ''}
     </div></a>`;
@@ -720,7 +782,7 @@ async function addItem(kind, id, status, doc) {
   toast('Adding…');
   try {
     const details = await DETAILS[kind](id, doc || (lastResults.get(id) || {}).doc);
-    const it = { kind, id, status, details, date: status === K.done ? today() : null, created_at: nowISO(), season: null, episode: null };
+    const it = { kind, id, status, details, date: status === K.done ? today() : null, created_at: nowISO(), season: null, episode: null, added_by: state.me.id };
     await state.store.upsert(K.table, toRow(kind, it), [K.key]);
     state.items[kind].set(id, it);
     computeTickets();
@@ -810,7 +872,8 @@ function progressRow(it) {
   return `<div class="prog">
       <span class="label">Where we stopped</span>
       <div class="ep"><select id="s-season" class="sel" aria-label="Season">${sOpts}</select><select id="s-ep" class="sel" aria-label="Episode"${cur ? '' : ' disabled'}>${eOpts}</select></div>
-      <button type="button" class="secondary" id="s-next">${it.season == null ? 'Start · Episode 1' : '+1 episode'}</button>
+      <button type="button" class="secondary" id="s-next">${it.season == null ? 'Start · Episode 1' : progOn() && partner() ? '+1 together' : '+1 episode'}</button>
+      ${progOn() && partner() ? `${aheadLine(it)}<button type="button" class="text-btn label alone" id="s-alone">+1 just me</button>` : ''}
     </div>`;
 }
 function marksSection(it) {
@@ -868,14 +931,15 @@ function renderItem() {
         ${state.editing || getDraft(it) || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
         ${others.map(r => reviewCard(it, r, false)).join('')}
         ${waiting}
-      </div>` : ''}`;
+      </div>` : ''}
+      ${started && memOn() ? memoryHtml(it) : ''}`;
 
   el.innerHTML = `${back()}
     <div class="film ${kind}">
       <div class="ticket">
         <div class="face-top">${artBox(kind, d, 'page', `${d.title} ${kind === 'book' ? 'cover' : 'poster'}`)}</div>
         <div class="face-bottom">
-          <div class="stub-row label"><span>${ticketLabel(it)}</span></div>
+          <div class="stub-row label"><span>${ticketLabel(it)}</span>${addedBy(it) ? `<span class="added">${miniSeal(addedBy(it))}Added by ${bdi(nameOf(addedBy(it)))}</span>` : ''}</div>
           <div class="toggle label n${K.statuses.length}" role="group" aria-label="Status">
             ${K.statuses.map(s => `<button data-status="${s}" class="${it.status === s ? 'on' : ''}" aria-pressed="${it.status === s}">${esc(K.tab[s])}</button>`).join('')}
           </div>
@@ -904,6 +968,10 @@ function renderItem() {
   const del = $('#r-del', el);
   if (del) del.onclick = () => deleteReview(it);
   if ($('#r-save', el)) wireEditor(it, mine);
+  wireSocial(it, el);
+  $$('[data-spoil]', el).forEach(b => b.onclick = () => { spoilOk.add(b.dataset.spoil); renderItem(); });
+  if (started && memOn()) wireMemory(it, el);
+  if (itemNew(it)) { markSeen(`${kind}:${id}`); dots(); }
   if (kind === 'show' && it.status === 'watching') wireProgress(it);
   if (kind === 'book' && it.status !== 'read') wireMarks(it);
   if (kind === 'show' && Date.now() - (d.fetched || 0) > 3 * 864e5) freshen(it);
@@ -928,11 +996,183 @@ async function freshen(it) {
 function reviewCard(it, r, isMine) {
   const name = isMine ? state.me.name : (r.user_name || 'Them');
   const none = 'Stars only.';
-  return `<article class="review">
-    <header>${sealHtml(isMine ? state.me.id : r.user_id, name)}<span class="who">${bdi(name)}</span>${r.stars != null ? starsEl(r.stars) : ''}</header>
-    ${r.review ? `<p dir="auto">${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
-    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span>${isMine ? '<span class="r-acts"><button class="text-btn label" id="r-edit">Edit</button><button class="text-btn label danger" id="r-del">Delete</button></span>' : ''}</footer>
+  const ru = isMine ? state.me.id : r.user_id;
+  const likeable = !isMine && reactOn();
+  const hide = spoils(it, r), spoilKey = esc(`${it.id}:${r.user_id}:${r.updated_at}`);
+  const hiddenReplies = hide && !r.review && repliesOf(it, ru).length;
+  return `<article class="review${likeable ? ' likeable' : ''}" data-ru="${esc(ru)}">
+    <header>${sealHtml(ru, name)}<span class="who">${bdi(name)}</span>${!isMine && revFresh(r) ? NEW_TAG : ''}${r.stars != null ? starsEl(r.stars) : ''}</header>
+    ${r.review && hide ? `<div class="spoiler"><p dir="auto" aria-hidden="true">${esc(r.review)}</p><button type="button" class="spoil-btn label" data-spoil="${spoilKey}">Spoiler (${SE(r)}) · Show</button></div>`
+      : r.review ? `<p dir="auto">${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
+    ${reactChips(it, ru)}
+    <footer class="label"><span>${esc(fmtShort(r.updated_at))}</span><span class="r-acts">${socialActs(it, ru, isMine)}${isMine ? '<button class="text-btn label" id="r-edit">Edit</button><button class="text-btn label danger" id="r-del">Delete</button>' : ''}</span></footer>
+    ${hiddenReplies ? `<button type="button" class="spoil-btn label spoil-replies" data-spoil="${spoilKey}">Replies may spoil (${SE(r)}) · Show</button>` : ''}
+    ${hide ? '' : threadHtml(it, ru)}
   </article>`;
+}
+
+/* ---------- reactions and replies, under a review ---------- */
+/* one reaction each, like a message: double-tap their review for a heart, or pick another; the same again takes it back */
+const REACTS = ['❤️', '😂', '😭', '😮', '🔥', '🍿'];
+const reactOn = () => isCloud() && !state.missing.has('review_reactions');
+const replyOn = () => isCloud() && !state.missing.has('review_replies');
+const reactsOf = (it, ru) => state.reacts.filter(x => x.kind === it.kind && x.item_id === it.id && x.review_user === ru);
+const repliesOf = (it, ru) => state.replies.filter(x => x.kind === it.kind && x.item_id === it.id && x.review_user === ru);
+const myReact = (it, ru) => reactsOf(it, ru).find(x => x.user_id === state.me.id);
+const nameOf = uid => uid === state.me.id ? state.me.name : ((state.people.get(uid) || {}).name || 'Them');
+const miniSeal = uid => sealHtml(uid, nameOf(uid)).replace('class="seal', 'class="seal mini');
+function reactChips(it, ru) {
+  if (!reactOn()) return '';
+  const list = reactsOf(it, ru); if (!list.length) return '';
+  return `<div class="reacts">${list.map(x => x.user_id === state.me.id
+    ? `<button type="button" class="react-chip mine" data-unreact aria-label="Your reaction, ${esc(x.emoji)}. Tap to take it back">${esc(x.emoji)}${miniSeal(x.user_id)}</button>`
+    : `<span class="react-chip" role="img" aria-label="${esc(nameOf(x.user_id))} reacted ${esc(x.emoji)}">${esc(x.emoji)}${miniSeal(x.user_id)}</span>`).join('')}</div>`;
+}
+function socialActs(it, ru, isMine) {
+  let out = '';
+  if (!isMine && reactOn()) {
+    const m = myReact(it, ru), liked = m && m.emoji === '❤️';
+    out += `<button type="button" class="icon-act like${liked ? ' on' : ''}" data-like aria-pressed="${!!liked}" aria-label="Like">${liked ? '♥' : '♡'}</button>`
+      + `<button type="button" class="icon-act" data-react aria-haspopup="true" aria-expanded="false" aria-label="React">☺</button>`;
+  }
+  if (replyOn()) out += '<button type="button" class="text-btn label" data-reply>Reply</button>';
+  return out;
+}
+const replyDrafts = new Map();
+/* text whose first letter is Arabic (or another right-to-left script) */
+const rtlFirst = text => /^[^\p{L}]*[\p{Script=Arabic}\p{Script=Hebrew}]/u.test(String(text || ''));
+function threadHtml(it, ru) {
+  if (!replyOn()) return '';
+  const list = repliesOf(it, ru), open = state.replyOpen === `${it.kind}:${it.id}:${ru}`;
+  if (!list.length && !open) return '';
+  return `<div class="thread">
+    ${list.map(x => `<div class="reply">${miniSeal(x.user_id)}<div class="reply-b"><b>${bdi(nameOf(x.user_id))}</b> <span dir="auto"${rtlFirst(x.body) ? ' class="reply-rtl"' : ''}>${esc(x.body)}</span>
+      <span class="label reply-f"><span>${esc(fmtWhen(x.created_at))}</span>${x.user_id !== state.me.id && freshSince(x.created_at) ? NEW_TAG : ''}${x.user_id === state.me.id ? `<button type="button" class="text-btn label" data-unreply="${esc(x.id)}">Delete</button>` : ''}</span></div></div>`).join('')}
+    ${open ? `<form class="reply-in"><input type="text" dir="auto" maxlength="2000" enterkeyhint="send" autocomplete="off" aria-label="Your reply" placeholder="Reply…" value="${esc(replyDrafts.get(`${it.kind}:${it.id}:${ru}`) || '')}"><button type="submit" class="text-btn label">Send</button></form>` : ''}
+  </div>`;
+}
+async function setReact(it, ru, emoji, burst) {
+  const cur = myReact(it, ru);
+  const row = { kind: it.kind, item_id: it.id, review_user: ru, user_id: state.me.id, emoji, created_at: nowISO() };
+  const keep = state.reacts;
+  state.reacts = state.reacts.filter(x => x !== cur);
+  const off = !emoji || (cur && cur.emoji === emoji && !burst);
+  if (!off) state.reacts.push(row);
+  if (burst) heartBurst(ru);
+  renderItem();
+  try {
+    if (off) await state.store.remove('review_reactions', { kind: it.kind, item_id: it.id, review_user: ru, user_id: state.me.id });
+    else if (!(cur && cur.emoji === emoji)) await state.store.upsert('review_reactions', row, ['kind', 'item_id', 'review_user', 'user_id']);
+  } catch (e) { state.reacts = keep; renderItem(); toast('Could not react: ' + why(e)); }
+}
+function heartBurst(ru) {
+  if (navigator.vibrate) try { navigator.vibrate(12); } catch (e) { /* not allowed here */ }
+  if (calm()) return;
+  requestAnimationFrame(() => {
+    const card = $(`#view-film .review[data-ru="${CSS.escape(ru)}"]`); if (!card) return;
+    const b = document.createElement('span'); b.className = 'burst'; b.textContent = '♥'; b.setAttribute('aria-hidden', 'true');
+    card.appendChild(b); setTimeout(() => b.remove(), 900);
+  });
+}
+async function sendReply(it, ru, body) {
+  body = body.trim(); if (!body) return;
+  const row = { id: uuid(), kind: it.kind, item_id: it.id, review_user: ru, user_id: state.me.id, user_name: state.me.name, body, created_at: nowISO() };
+  state.replies = [...state.replies, row];
+  state.replyOpen = null;
+  renderItem();
+  try { await state.store.upsert('review_replies', row, ['id']); }
+  catch (e) {
+    state.replies = state.replies.filter(x => x !== row); state.replyOpen = `${it.kind}:${it.id}:${ru}`; renderItem();
+    replyDrafts.set(`${it.kind}:${it.id}:${ru}`, body);
+    const inp = $(`#view-film .review[data-ru="${CSS.escape(ru)}"] .reply-in input`); if (inp) inp.value = body;
+    toast('Could not send: ' + why(e));
+  }
+}
+function dropReply(it, id) {
+  const x = state.replies.find(y => y.id === id); if (!x) return;
+  state.replies = state.replies.filter(y => y !== x);
+  renderItem();
+  const h = hold({ op: 'remove', table: 'review_replies', match: { id } });
+  toast('Deleted', { label: 'Undo', run: () => {
+    if (!unhold(h)) return toast('Too late to undo');
+    state.replies = [...state.replies, x].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)));
+    renderItem();
+  } });
+}
+function closePicker() { const p = $('.react-pick'); if (p) { const b = p.parentNode.querySelector('[data-react]'); if (b) b.setAttribute('aria-expanded', 'false'); p.remove(); } }
+function openPicker(it, ru, btn) {
+  closePicker();
+  const card = btn.closest('.review'), cur = myReact(it, ru);
+  const pick = document.createElement('div');
+  pick.className = 'react-pick'; pick.setAttribute('role', 'menu'); pick.setAttribute('aria-label', 'Pick a reaction');
+  const opts = cur && !REACTS.includes(cur.emoji) ? [...REACTS, cur.emoji] : REACTS;
+  pick.innerHTML = opts.map(e => `<button type="button" role="menuitemradio" aria-checked="${!!(cur && cur.emoji === e)}" data-emoji="${esc(e)}">${esc(e)}</button>`).join('')
+    + `<button type="button" class="pick-more" data-more aria-label="Any emoji">+</button>`;
+  card.appendChild(pick);
+  btn.setAttribute('aria-expanded', 'true');
+  ($('[aria-checked="true"]', pick) || $('button', pick)).focus();
+  pick.onclick = e => {
+    if (e.target.closest('[data-more]')) return anyEmoji(it, ru, pick, btn);
+    const b = e.target.closest('[data-emoji]'); if (!b) return; closePicker(); setReact(it, ru, b.dataset.emoji);
+  };
+  pick.onkeydown = e => {
+    if (e.target.matches('input')) return;
+    const all = $$('button', pick), i = all.indexOf(document.activeElement);
+    if (e.key === 'Escape') { e.preventDefault(); closePicker(); btn.focus(); }
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft') { e.preventDefault(); all[(i + (e.key === 'ArrowRight' ? 1 : all.length - 1)) % all.length].focus(); }
+  };
+  setTimeout(() => document.addEventListener('pointerdown', function away(e) {
+    if (!pick.contains(e.target) && e.target !== btn) { closePicker(); }
+    if (!pick.isConnected || !pick.contains(e.target)) document.removeEventListener('pointerdown', away);
+  }), 0);
+}
+/* any emoji: the phone's own emoji keyboard types into a small box */
+function firstEmoji(text) {
+  const parts = window.Intl && Intl.Segmenter ? [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)].map(x => x.segment) : [...text];
+  return parts.find(g => /\p{Extended_Pictographic}|\p{Regional_Indicator}/u.test(g) && [...g].length <= 16) || null;
+}
+function anyEmoji(it, ru, pick, btn) {
+  pick.classList.add('typing');
+  pick.innerHTML = `<input type="text" class="pick-in" inputmode="text" enterkeyhint="done" autocomplete="off" aria-label="Type or pick any emoji" placeholder="Any emoji">`;
+  const inp = $('input', pick);
+  inp.focus();
+  inp.oninput = () => { const e = firstEmoji(inp.value); if (e) { closePicker(); setReact(it, ru, e); } };
+  inp.onkeydown = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); closePicker(); btn.focus(); } if (e.key === 'Enter') { e.preventDefault(); inp.oninput(); } };
+}
+function wireSocial(it, el) {
+  $$('.review[data-ru]', el).forEach(card => {
+    const ru = card.dataset.ru;
+    const on = (sel, fn) => { const b = $(sel, card); if (b) b.onclick = fn; };
+    on('[data-like]', () => { const m = myReact(it, ru); setReact(it, ru, m && m.emoji === '❤️' ? null : '❤️', !(m && m.emoji === '❤️')); });
+    on('[data-react]', e => { e.stopPropagation(); if ($('.react-pick', card)) closePicker(); else openPicker(it, ru, e.currentTarget); });
+    on('[data-unreact]', () => setReact(it, ru, null));
+    on('[data-reply]', () => {
+      const k = `${it.kind}:${it.id}:${ru}`;
+      state.replyOpen = state.replyOpen === k ? null : k; renderItem();
+      const inp = $(`#view-film .review[data-ru="${CSS.escape(ru)}"] .reply-in input`); if (inp) { inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length); }
+    });
+    $$('[data-unreply]', card).forEach(b => b.onclick = () => dropReply(it, b.dataset.unreply));
+    const form = $('.reply-in', card);
+    if (form) {
+      const k = `${it.kind}:${it.id}:${ru}`, inp = $('input', form);
+      form.onsubmit = e => { e.preventDefault(); const v = inp.value; replyDrafts.delete(k); sendReply(it, ru, v); };
+      inp.oninput = () => { if (inp.value) replyDrafts.set(k, inp.value); else replyDrafts.delete(k); };
+      inp.onkeydown = e => { if (e.key === 'Escape') { state.replyOpen = null; renderItem(); } };
+    }
+    /* double-tap their review for a heart, as on Instagram */
+    if (card.classList.contains('likeable')) {
+      let last = 0, lx = 0, ly = 0;
+      card.addEventListener('pointerup', e => {
+        if (e.target.closest('button, a, input, textarea, .react-pick, .thread')) return;
+        const t = Date.now();
+        if (t - last < 320 && Math.abs(e.clientX - lx) < 24 && Math.abs(e.clientY - ly) < 24) {
+          last = 0; window.getSelection && window.getSelection().removeAllRanges();
+          const m = myReact(it, ru);
+          if (m && m.emoji === '❤️') heartBurst(ru); else setReact(it, ru, '❤️', true);
+        } else { last = t; lx = e.clientX; ly = e.clientY; }
+      });
+    }
+  });
 }
 /* a half-written review is kept on this phone until it is saved or thrown away */
 const draftKey = it => `2222.draft.${it.kind}.${it.id}`;
@@ -1002,25 +1242,32 @@ function wireEditor(it, mine) {
 }
 async function deleteReview(it) {
   const mine = myRev(it); if (!mine) return;
-  /* Undo puts it back exactly as it was, date included */
-  const before = { stars: mine.stars, review: mine.review, updated_at: mine.updated_at };
+  const ref = {};
   try {
-    await saveRev(it.kind, it.id, { stars: null, review: null });
+    await saveRev(it.kind, it.id, { stars: null, review: null }, ref);
     state.editing = false; state.dirty = false;
     renderItem();
-    toast('Etmasa7 el ra2y', { label: 'Undo', run: async () => {
-      try { await saveRev(it.kind, it.id, before); if (state.route.v === 'item' && state.route.id === it.id) renderItem(); toast('Rege3 ✓'); }
-      catch (e) { toast('Could not undo: ' + why(e)); }
+    toast('Etmasa7 el ra2y', { label: 'Undo', run: () => {
+      if (!unhold(ref.held)) return toast('Too late to undo');
+      /* nothing reached the server: put it back exactly as it was */
+      state.revs[it.kind] = [...state.revs[it.kind].filter(r => !(r.id === it.id && r.user_id === state.me.id)), mine];
+      if (state.route.v === 'item' && state.route.id === it.id) renderItem();
+      toast('Rege3 ✓');
     } });
   } catch (e) { toast('Could not delete: ' + why(e)); }
 }
-async function saveRev(kind, id, patch) {
+/* with `held`, the write waits out an Undo (see hold) and its id is left in held.held */
+async function saveRev(kind, id, patch, held) {
   const K = KINDS[kind];
   const prev = state.revs[kind].find(r => r.id === id && r.user_id === state.me.id) || {};
   const rev = { stars: null, review: null, page: null, finished: false, ...prev, ...patch, id, user_id: state.me.id, user_name: state.me.name, updated_at: patch.updated_at || nowISO() };
+  if (kind === 'show') { const it = state.items.show.get(id), at = it && it.status === 'watching' ? placeOf(it, state.me.id) : null; rev.season = at && at.season != null ? at.season : null; rev.episode = rev.season != null ? at.episode : null; }
   const empty = !hasWords(rev) && (kind !== 'book' || (rev.page == null && !rev.finished));
-  if (empty) await state.store.remove(K.rtable, { [K.key]: keyVal(kind, id), user_id: state.me.id });
-  else await state.store.upsert(K.rtable, revTo(kind, rev), [K.key, 'user_id']);
+  const w = empty ? { op: 'remove', table: K.rtable, match: { [K.key]: keyVal(kind, id), user_id: state.me.id } }
+    : { op: 'upsert', table: K.rtable, row: revTo(kind, rev), keys: [K.key, 'user_id'] };
+  if (held) held.held = hold(w);
+  else if (empty) await state.store.remove(w.table, w.match);
+  else await state.store.upsert(w.table, w.row, w.keys);
   state.revs[kind] = state.revs[kind].filter(r => !(r.id === id && r.user_id === state.me.id));
   if (!empty) state.revs[kind].push(rev);
   return rev;
@@ -1036,6 +1283,8 @@ function wireProgress(it) {
     const cur = state.items.show.get(it.id);
     saveItem({ ...cur, episode: Number(e.value) }, `Et7afaz · S${cur.season} E${e.value}`);
   };
+  const alone = $('#s-alone');
+  if (alone) alone.onclick = () => watchAlone(it);
   $('#s-next').onclick = () => {
     const cur = state.items.show.get(it.id), nx = nextEp(cur);
     if (nx) saveItem({ ...cur, ...nx }, `7al2a kaman · S${nx.season} E${nx.episode}`);
@@ -1134,6 +1383,9 @@ async function removeItem(it) {
   if (!(await ask(`Nesheel ${it.details.title}?`, extra))) return;
   try {
     await state.store.remove(K.table, { [K.key]: keyVal(it.kind, it.id) });
+    const mem = state.mems.get(memKey(it));
+    if (mem && mem.photo && isCloud()) sb.storage.from('stubs').remove([mem.photo]).catch(() => {});
+    state.mems.delete(memKey(it));
     state.items[it.kind].delete(it.id);
     state.revs[it.kind] = state.revs[it.kind].filter(r => r.id !== it.id);
     computeTickets();
@@ -1177,8 +1429,8 @@ function renderNotes(opts = {}) {
   const list = f ? all.filter(n => (n.title + '\n' + n.body).toLowerCase().includes(f)) : all;
   el.innerHTML = `<div class="programme"><h1 class="shelf-h">Notebook<sup>${all.length}</sup></h1>
       <button type="button" class="primary" data-act="note">+ New page</button></div>
-    ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => { const sp = splitNote(n.body); return `<a class="note-card" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
-        <h3 dir="auto"${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}</h3>
+    ${list.length ? `<div class="notes${opts.animate ? ' animate' : ''}">${list.map((n, i) => { const sp = splitNote(n.body), fresh = isNew('note:' + n.id); return `<a class="note-card${fresh ? ' fresh' : ''}" href="#/note/${esc(n.id)}" style="--i:${Math.min(i, 12)}">
+        ${fresh ? '<i class="fresh-dot" aria-hidden="true"></i>' : ''}<h3 dir="auto"${n.title.trim() ? '' : ' class="untitled"'}>${esc(n.title.trim() || 'Untitled')}${fresh ? '<span class="sr-only">, new</span>' : ''}</h3>
         ${sp.text.trim() ? `<p dir="auto">${esc(preview(sp.text))}</p>` : ''}${checksPreview(sp.items)}
         <footer class="label">${esc(n.updated_by === state.me.id ? state.me.name : n.updated_by_name || '')}${n.updated_at ? ' · ' + esc(fmtShort(n.updated_at)) : ''}</footer>
       </a>`; }).join('')}</div>`
@@ -1219,6 +1471,7 @@ function renderNote() {
   }
   noteBase.set(id, { title: n.title, body: n.body, updated_at: n.updated_at });
   state.noteStale = false;
+  if (isNew('note:' + id)) { markSeen('note:' + id); dots(); }
   const sp = splitNote(n.body);
   el.innerHTML = `<div class="note-wrap">${back('← Back to the notebook')}
     <article class="note-page">
@@ -1389,6 +1642,9 @@ function renderProfile() {
         </div>
       </section>` : ''}
 
+      ${cloud && !state.missing.has('greetings') ? notesForHtml() : ''}
+      ${pushHtml()}
+
       <section class="form-section">
         <div class="section-h label">Appearance</div>
         <div class="seg label" role="group" aria-label="Appearance">
@@ -1428,6 +1684,8 @@ function renderProfile() {
     try { await state.store.upsert('profiles', { user_id: state.me.id, name: state.me.name, pronoun, updated_at: nowISO() }, ['user_id']); }
     catch (e) { state.people.set(state.me.id, { ...me, pronoun: was }); updateSeal(); renderProfile(); toast('Could not save: ' + why(e)); }
   });
+  wireNotesFor(el);
+  wirePush(el);
   $$('[data-mode]', el).forEach(b => b.onclick = () => {
     localSet(MODE_KEY, b.dataset.mode); applyMode();
     $$('[data-mode]', el).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-pressed', x === b); });
@@ -1482,8 +1740,1144 @@ function renderProfile() {
     const n = outbox.mine().length;
     if (n && !(await ask('Sign out?', `${n === 1 ? 'One change' : n + ' changes'} made offline ${n === 1 ? 'has' : 'have'} not synced yet and will be lost.`, 'Sign out'))) return;
     if (n) outbox.save(outbox.all().filter(w => w.uid !== state.me.id));
+    await sendAllHeld();
+    /* this phone stops getting this account's notifications */
+    try { const reg = await pushReg(), sub = reg && await reg.pushManager.getSubscription(); if (sub) await pushOff(sub); } catch (e) { /* signing out still works */ }
     dropCache(); await sb.auth.signOut(); location.hash = ''; location.reload(); };
 }
+
+/* ---------- notes for each other: one greets the other each time they open the app ---------- */
+/* you write them on your profile; the other gets one at a time (the one shown longest ago) and never sees the list */
+const themWord = uid => ({ lime: 'him', clementine: 'her' })[faceOf(uid)] || 'them';
+function notesForHtml() {
+  const p = partner(), who = p ? p.name : 'them', them = p ? themWord(p.id) : 'them';
+  const opens = them === 'her' ? 'she opens' : them === 'him' ? 'he opens' : 'they open';
+  const list = state.greetings;
+  return `<section class="form-section notes-for">
+    <div class="section-h label"><span>Notes for ${bdi(who)}</span></div>
+    <p class="hint">${p ? `${bdi(who)} sees` : 'They see'} one of these each time ${opens} the app. Only you can see this list.</p>
+    <form id="gn-form" novalidate>
+      <textarea id="gn-text" dir="auto" maxlength="500" rows="2" aria-label="A new note" placeholder="Write something for ${esc(who)}…"></textarea>
+      <div class="form-actions"><span class="form-msg" id="gn-msg" role="status"></span><button class="primary">Add note</button></div>
+    </form>
+    ${list.length ? `<ul class="gn-list">${list.map(g => `<li><p dir="auto">${esc(g.body)}</p><span class="label gn-f"><span>${g.shown_at ? 'Seen ' + esc(fmtShort(g.shown_at)) : 'Not seen yet'}</span><button type="button" class="text-btn label danger" data-gdel="${esc(g.id)}">Delete</button></span></li>`).join('')}</ul>` : ''}
+  </section>`;
+}
+function wireNotesFor(el) {
+  const form = $('#gn-form', el); if (!form) return;
+  const ta = $('#gn-text', form);
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const body = ta.value.trim(); if (!body) { ta.focus(); return; }
+    const row = { id: uuid(), author: state.me.id, body, shown_at: null, created_at: nowISO() };
+    state.greetings = [row, ...state.greetings];
+    renderProfile(); toast('Saved');
+    try { await state.store.upsert('greetings', row, ['id']); }
+    catch (err) { state.greetings = state.greetings.filter(g => g !== row); renderProfile(); $('#gn-text').value = body; toast('Could not save: ' + why(err)); }
+  };
+  ta.onkeydown = e => { if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) form.requestSubmit(); };
+  $$('[data-gdel]', el).forEach(b => b.onclick = async () => {
+    const g = state.greetings.find(x => x.id === b.dataset.gdel); if (!g) return;
+    state.greetings = state.greetings.filter(x => x !== g); renderProfile();
+    try {
+      await state.store.remove('greetings', { id: g.id });
+      toast('Deleted', { label: 'Undo', run: async () => {
+        state.greetings = [g, ...state.greetings]; if (state.route.v === 'profile') renderProfile();
+        try { await state.store.upsert('greetings', g, ['id']); } catch (err) { toast('Could not undo: ' + why(err)); }
+      } });
+    } catch (err) { state.greetings = [g, ...state.greetings]; renderProfile(); toast('Could not delete: ' + why(err)); }
+  });
+}
+/* when you open the app (or come back to it after a while), the next note from the other one, full screen */
+const GREET_AFTER = 30 * 60 * 1000;
+let greetBusy = false, hiddenAt = 0;
+async function greet() {
+  if (greetBusy || !isCloud() || !sb || $('.greet') || navigator.onLine === false) return;
+  greetBusy = true;
+  try {
+    /* no time limit: picking a note marks it shown, so a slow answer is still shown when it comes */
+    const res = await sb.rpc('pick_greeting');
+    const g = res && !res.error && Array.isArray(res.data) ? res.data[0] : null;
+    if (g && g.body && !$('.greet')) showGreeting(g);
+  } catch (e) { /* no note this time */ } finally { greetBusy = false; }
+}
+function showGreeting(g) {
+  const from = nameOf(g.author), mine = faceOf(state.me.id);
+  const ov = document.createElement('div');
+  const len = [...g.body].length;
+  ov.className = 'greet' + (len > 260 ? ' long' : len > 110 ? ' mid' : '');
+  ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', `A note from ${from}`);
+  ov.innerHTML = `<div class="greet-in">
+      ${mine ? `<div class="greet-face">${faceImg(mine)}</div>` : '<div class="couple" data-art="plain"></div>'}
+      <p class="greet-note" dir="auto">${esc(g.body)}</p>
+      <p class="greet-from label">From ${bdi(from)}${miniSeal(g.author)}</p>
+      <button type="button" class="greet-go label">Tap to continue</button>
+    </div>`;
+  const before = document.activeElement;
+  const done = () => {
+    document.removeEventListener('keydown', key, true);
+    ov.classList.add('out');
+    holdStill(false);
+    setTimeout(() => ov.remove(), calm() ? 0 : 420);
+    if (before && before.focus && before !== document.body) before.focus({ preventScroll: true });
+  };
+  const key = e => { if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); done(); } };
+  ov.onclick = done;
+  document.addEventListener('keydown', key, true);
+  document.body.appendChild(ov);
+  holdStill(true);
+  $('.greet-go', ov).focus({ preventScroll: true });
+}
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) hiddenAt = Date.now();
+  else if (hiddenAt && Date.now() - hiddenAt > GREET_AFTER) { hiddenAt = 0; greet(); }
+});
+
+/* ---------- new since you looked: what the other one did since you last opened it, kept on this phone ---------- */
+const SEEN_KEY = '2222.seen';
+const ms = t => (t && Date.parse(t)) || 0;
+/* overlays hold the page still; it scrolls again only when the last one closes */
+let stills = 0;
+function holdStill(on) {
+  stills = Math.max(0, stills + (on ? 1 : -1));
+  document.documentElement.classList.toggle('still', stills > 0);
+}
+let seenMap = null;
+function seenStore() {
+  if (seenMap && seenMap.uid === state.me.id) return seenMap;
+  try { seenMap = JSON.parse(localGet(SEEN_KEY)); } catch (e) { seenMap = null; }
+  /* the first time, everything already here counts as seen */
+  if (!seenMap || seenMap.uid !== state.me.id || !seenMap.base) { seenMap = { uid: state.me.id, base: Date.now(), at: {} }; localSet(SEEN_KEY, JSON.stringify(seenMap)); }
+  return seenMap;
+}
+const seenAt = key => { const s = seenStore(); return s.at[key] || s.base; };
+/* what their review said when I last looked (stars and words), so a bookmark move is not news */
+const revSig = r => hasWords(r) ? `${r.stars == null ? '' : r.stars}|${r.review || ''}` : '';
+function theirSigs(key) {
+  const [kind, id] = key.split(/:(.*)/s);
+  if (!KINDS[kind]) return null;
+  return Object.fromEntries(state.revs[kind].filter(r => r.id === id && r.user_id !== state.me.id).map(r => [r.user_id, revSig(r)]));
+}
+const seenSig = (key, uid) => ((seenStore().sig || {})[key] || {})[uid];
+function markSeen(key) {
+  const s = seenStore(), n = state.news.get(key);
+  /* their clock may run ahead of ours: never count something as seen before it happened */
+  s.at[key] = Math.max(Date.now(), n ? n.t : 0);
+  const sig = theirSigs(key); if (sig) (s.sig = s.sig || {})[key] = sig;
+  localSet(SEEN_KEY, JSON.stringify(s));
+}
+function computeNews() {
+  const news = new Map();
+  if (isCloud()) {
+    const me = state.me.id;
+    const put = (key, t, by) => { const v = ms(t); if (v && (!news.has(key) || v > news.get(key).t)) news.set(key, { t: v, by }); };
+    for (const kind of Object.keys(KINDS)) {
+      for (const it of state.items[kind].values()) if (it.added_by && it.added_by !== me) put(`${kind}:${it.id}`, it.created_at, it.added_by);
+      for (const r of state.revs[kind]) if (r.user_id !== me && hasWords(r) && seenSig(`${kind}:${r.id}`, r.user_id) !== revSig(r)) put(`${kind}:${r.id}`, r.updated_at, r.user_id);
+    }
+    for (const x of [...state.reacts, ...state.replies]) if (x.user_id !== me) put(`${x.kind}:${x.item_id}`, x.created_at, x.user_id);
+    for (const n of state.notes.values()) if (n.updated_by && n.updated_by !== me && !n.local) put('note:' + n.id, n.updated_at, n.updated_by);
+    for (const x of state.mems.values()) if (x.updated_by && x.updated_by !== me) put(`${x.kind}:${x.item_id}`, x.updated_at, x.updated_by);
+  }
+  state.news = news;
+}
+const isNew = key => { const n = state.news.get(key); return !!n && n.t > seenAt(key); };
+const itemNew = it => isNew(`${it.kind}:${it.id}`);
+const newsBy = it => (state.news.get(`${it.kind}:${it.id}`) || {}).by;
+const freshSince = t => !!state.pageSeen && ms(t) > state.pageSeen.t;
+/* their review is new on this page if its words or stars changed since I last looked */
+const revFresh = r => hasWords(r) && freshSince(r.updated_at) && state.pageSeen.sig[r.user_id] !== revSig(r);
+const NEW_TAG = '<span class="new-tag label">New</span>';
+/* a dot on each section with something new in it */
+function dots() {
+  const has = {
+    notes: [...state.notes.keys()].some(id => isNew('note:' + id)),
+    ...Object.fromEntries(Object.keys(KINDS).map(k => [k, [...state.items[k].values()].some(itemNew)])),
+  };
+  $$('.sections a').forEach(a => {
+    const on = !!has[a.dataset.sec];
+    a.classList.toggle('fresh', on);
+    let sr = $('.sr-only', a);
+    if (on && !sr) { sr = document.createElement('span'); sr.className = 'sr-only'; sr.textContent = ', something new'; a.append(sr); }
+    else if (!on && sr) sr.remove();
+  });
+}
+
+/* ---------- us: the two of us, side by side ---------- */
+/* movie night roulette: one pick from the watchlist, so nobody has to decide */
+const spin = { from: 'film', len: 'any', who: 'any', pick: null, busy: false };
+const nap = t => new Promise(r => setTimeout(r, t));
+function spinPool() {
+  const me = state.me.id;
+  return [...state.items[spin.from].values()].filter(it => it.status === 'watchlist'
+    && (spin.from !== 'film' || spin.len === 'any' || (it.details.runtime && (spin.len === 'short' ? it.details.runtime < 120 : it.details.runtime >= 120)))
+    && (spin.who === 'any' || (spin.who === 'me' ? it.added_by === me : !!it.added_by && it.added_by !== me)));
+}
+const segHtml = (name, label, opts) => `<div class="seg label" role="group" aria-label="${esc(label)}">${opts.map(([v, text]) =>
+  `<button type="button" data-${name}="${esc(v)}" aria-pressed="${spin[name] === v}" class="${spin[name] === v ? 'on' : ''}">${text}</button>`).join('')}</div>`;
+function spinFace(pool) {
+  const pick = spin.pick && pool.find(it => it.id === spin.pick);
+  if (pick) return `<div class="spin-pick">${ticketCard(pick, 0)}</div>`;
+  if (!pool.length) {
+    const any = [...state.items[spin.from].values()].some(it => it.status === 'watchlist');
+    return `<div class="empty">${any ? '<strong>Nothing fits</strong>Try another filter.'
+      : `<strong>The watchlist is empty</strong>Add ${KINDS[spin.from].many} to the watchlist to pick from here.`}</div>`;
+  }
+  return `<div class="spin-deck" aria-hidden="true">${pool.slice(0, 3).map((it, i) => `<div class="spin-card c${i}">${artBox(it.kind, it.details, 'card')}</div>`).join('')}</div>`;
+}
+function renderUs() {
+  const el = $('#view-us');
+  const p = isCloud() ? partner() : null;
+  if (blocked('shows') && spin.from === 'show') spin.from = 'film';
+  if (!p) spin.who = 'any';
+  const pool = spinPool();
+  if (spin.pick && !pool.some(it => it.id === spin.pick)) spin.pick = null;
+  el.innerHTML = `<div class="us">
+    <div class="programme"><h1 class="shelf-h">Us</h1></div>
+    <section class="spin">
+      <div class="section-h label"><span>Pick something for us</span></div>
+      <div class="spin-tools">
+        ${blocked('shows') ? '' : segHtml('from', 'Spin from', [['film', 'Films'], ['show', 'Shows']])}
+        ${spin.from === 'film' ? segHtml('len', 'Length', [['any', 'Any length'], ['short', 'Under 2 h'], ['long', '2 h or more']]) : ''}
+        ${p ? segHtml('who', 'Whose pick', [['any', 'Either'], ['me', 'My picks'], ['them', `${bdi(p.name)}’s picks`]]) : ''}
+      </div>
+      <div class="spin-stage" id="spin-stage" aria-live="polite">${spinFace(pool)}</div>
+      <div class="spin-go">${pool.length ? `<button type="button" class="primary" id="spin-go">${spin.pick ? 'Again' : 'Spin'}</button>` : ''}
+        <span class="label spin-n">${pool.length ? `${pool.length} on the watchlist` : ''}</span></div>
+    </section>
+    ${wrapHtml()}
+    ${p ? tasteHtml(p) : ''}
+    ${stubsHtml()}
+  </div>`;
+  fillPhotos(el);
+  $$('[data-year]', el).forEach(b => b.onclick = () => openWrapped(Number(b.dataset.year)));
+  for (const name of ['from', 'len', 'who']) $$(`[data-${name}]`, el).forEach(b => b.onclick = () => {
+    if (spin.busy || spin[name] === b.dataset[name]) return;
+    spin[name] = b.dataset[name]; spin.pick = null; renderUs();
+  });
+  const go = $('#spin-go', el);
+  if (go) go.onclick = doSpin;
+}
+async function doSpin() {
+  const pool = spinPool();
+  if (spin.busy || !pool.length) return;
+  /* never the same one twice in a row, if there is a choice */
+  const rest = pool.length > 1 ? pool.filter(it => it.id !== spin.pick) : pool;
+  const choice = rest[Math.floor(Math.random() * rest.length)];
+  spin.busy = true;
+  $('#spin-go').disabled = true;
+  if (!calm() && pool.length > 1) {
+    const stage = $('#spin-stage');
+    stage.setAttribute('aria-busy', 'true');
+    stage.innerHTML = '<div class="spin-slot"><div class="spin-card"></div></div>';
+    const card = $('.spin-card', stage);
+    /* round the list, slowing down, landing on the pick */
+    const steps = 14 + Math.floor(Math.random() * 4), start = pool.indexOf(choice) - steps;
+    let delay = 45;
+    for (let n = 0; n <= steps; n++) {
+      if (!document.contains(card)) break;
+      const it = pool[((start + n) % pool.length + pool.length) % pool.length];
+      card.innerHTML = artBox(it.kind, it.details, 'card');
+      await nap(delay); delay = Math.min(delay * 1.16, 340);
+    }
+  }
+  spin.pick = choice.id; spin.busy = false;
+  if (state.route && state.route.v === 'us') {
+    renderUs();
+    const t = $('#spin-stage .ticket'); if (t && !calm()) t.classList.add('stamped');
+    const again = $('#spin-go'); if (again) again.focus({ preventScroll: true });
+  }
+}
+
+/* where we disagree: every film, show and book we both gave stars to */
+function tastePairs(p) {
+  const out = [];
+  for (const kind of Object.keys(KINDS)) for (const it of state.items[kind].values()) {
+    const rs = revsFor(kind, it.id);
+    const a = rs.find(r => r.user_id === state.me.id), b = rs.find(r => r.user_id === p.id);
+    if (a && b && a.stars != null && b.stars != null) out.push({ it, a: a.stars, b: b.stars, d: Math.abs(a.stars - b.stars), t: Math.max(ms(a.updated_at), ms(b.updated_at)) });
+  }
+  return out;
+}
+function tasteHtml(p) {
+  const pairs = tastePairs(p);
+  const head = '<div class="section-h label"><span>Our ratings</span></div>';
+  if (!pairs.length) return `<section class="taste">${head}<div class="empty"><strong>No shared ratings yet</strong>Rate the same film, show or book and it shows up here.</div></section>`;
+  const n = pairs.length, mean = pairs.reduce((s, x) => s + x.d, 0) / n;
+  const score = Math.round(100 * (1 - mean / 4.5));
+  const lean = pairs.reduce((s, x) => s + x.b - x.a, 0) / n;
+  const softer = Math.abs(lean) < 0.25 ? 'We rate about the same on average.'
+    : `${bdi(lean > 0 ? p.name : state.me.name)} rates ${fmtStars(Math.abs(lean))}★ higher on average.`;
+  const gaps = pairs.filter(x => x.d >= 1).sort((x, y) => y.d - x.d || y.t - x.t).slice(0, 5);
+  const same = pairs.filter(x => x.d === 0).sort((x, y) => y.a - x.a || y.t - x.t);
+  const thumb = it => `<span class="pair-art">${artBox(it.kind, it.details, 'thumb')}</span>`;
+  return `<section class="taste">${head}
+    <div class="match">
+      <div class="match-seals">${sealHtml(state.me.id, state.me.name)}${sealHtml(p.id, p.name)}</div>
+      <div class="match-n"><b>${score}</b><span>%</span></div>
+      <div class="match-t"><div class="label">Match</div><p>From ${plural(n, 'thing', 'things')} we both rated. ${softer}</p></div>
+    </div>
+    <h2 class="label sub-h">We disagree most on</h2>
+    ${gaps.length ? `<div class="pairs">${gaps.map(x => `<a class="pair" href="${itemHref(x.it)}">${thumb(x.it)}
+        <span class="pair-mid"><b class="t">${bdi(x.it.details.title)}</b>
+          <span class="pair-s">${miniSeal(state.me.id)}${starsEl(x.a)}</span><span class="pair-s">${miniSeal(p.id)}${starsEl(x.b)}</span></span>
+        <span class="label pair-gap">${fmtStars(x.d)}★ apart</span></a>`).join('')}</div>`
+      : '<p class="taste-none">No big disagreements yet.</p>'}
+    ${same.length ? `<h2 class="label sub-h">Same rating<sup>${same.length}</sup></h2>
+    <div class="same">${same.slice(0, 12).map(x => `<a class="same-c" href="${itemHref(x.it)}" title="${esc(x.it.details.title)}">${artBox(x.it.kind, x.it.details, 'card')}${starsEl(x.a)}</a>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+/* ---------- shows: each of you keeps your own place, so nobody spoils the other ---------- */
+const progOn = () => isCloud() && !state.missing.has('show_progress');
+const posOf = p => p.season == null ? -1 : p.season * 1000 + (p.episode || 0);
+const SE = p => `S${p.season} E${p.episode}`;
+/* where someone is: the place you reached together, or further if they went on alone */
+function placeOf(it, uid) {
+  const t = { season: it.season, episode: it.episode, alone: false };
+  const own = progOn() && state.prog.get(`${uid}:${it.id}`);
+  return own && own.season != null && posOf(own) > posOf(t) ? { season: own.season, episode: own.episode, alone: true } : t;
+}
+function epsApart(it, a, b) {
+  const seasons = it.details.seasons || [];
+  if (a.season === b.season || !seasons.length) return Math.max(1, (b.episode || 0) - (a.season === b.season ? (a.episode || 0) : 0));
+  let n = 0;
+  for (const s of seasons) {
+    if (s.n < (a.season ?? 0) || s.n > b.season) continue;
+    if (s.n === a.season) n += s.eps - (a.episode || 0);
+    else if (s.n === b.season) n += b.episode || 0;
+    else n += s.eps;
+  }
+  return Math.max(1, n);
+}
+function aheadLine(it) {
+  const p = progOn() ? partner() : null; if (!p) return '';
+  const me = placeOf(it, state.me.id), them = placeOf(it, p.id);
+  if (them.alone && posOf(them) > posOf(me)) {
+    const n = epsApart(it, me.season == null ? { season: 0, episode: 0 } : me, them);
+    return `<p class="ahead">${miniSeal(p.id)}<span>${bdi(p.name)} is ${plural(n, 'episode', 'episodes')} ahead (${SE(them)}).</span></p>`;
+  }
+  if (me.alone && posOf(me) > posOf(them)) {
+    const n = epsApart(it, them.season == null ? { season: 0, episode: 0 } : them, me);
+    return `<p class="ahead">${miniSeal(state.me.id)}<span>You're ${plural(n, 'episode', 'episodes')} ahead (${SE(me)}).</span></p>`;
+  }
+  return '';
+}
+/* a review from further along than you are stays blurred until you ask for it */
+const spoilOk = new Set();
+function spoils(it, r) {
+  if (it.kind !== 'show' || it.status !== 'watching' || !progOn() || r.season == null || r.user_id === state.me.id) return false;
+  if (spoilOk.has(`${it.id}:${r.user_id}:${r.updated_at}`)) return false;
+  return posOf(r) > posOf(placeOf(it, state.me.id));
+}
+async function watchAlone(it) {
+  const cur = state.items.show.get(it.id), key = `${state.me.id}:${it.id}`, was = state.prog.get(key) || null;
+  const from = placeOf(cur, state.me.id), nx = nextEp({ ...cur, season: from.season, episode: from.episode });
+  if (!nx) { toast('That was the last episode'); return; }
+  const row = { user_id: state.me.id, tmdb_id: Number(it.id), season: nx.season, episode: nx.episode, updated_at: nowISO() };
+  state.prog.set(key, row); renderItem();
+  try {
+    await state.store.upsert('show_progress', row, ['user_id', 'tmdb_id']);
+    toast(`${SE(nx)}, just you`, { label: 'Undo', run: async () => {
+      try {
+        if (was) await state.store.upsert('show_progress', was, ['user_id', 'tmdb_id']);
+        else await state.store.remove('show_progress', { user_id: state.me.id, tmdb_id: Number(it.id) });
+        if (was) state.prog.set(key, was); else state.prog.delete(key);
+        if (state.route.v === 'item' && state.route.id === it.id && !state.dirty) renderItem();
+      } catch (e) { toast('Could not undo: ' + why(e)); }
+    } });
+  } catch (e) {
+    if (was) state.prog.set(key, was); else state.prog.delete(key);
+    renderItem(); toast('Could not save: ' + why(e));
+  }
+}
+
+/* ---------- memories: how we watched it, a note, a photo ---------- */
+const memOn = () => isCloud() && !state.missing.has('memories');
+const memKey = it => `${it.kind}:${it.id}`;
+const HOW = { cinema: 'Cinema', home: 'Home', call: 'On a call', away: 'Somewhere else' };
+const photoUrls = new Map();
+const photoNow = path => { const c = photoUrls.get(path); return c && c.until > Date.now() ? c.url : ''; };
+async function photoUrl(path) {
+  const now = photoNow(path); if (now) return now;
+  const { data, error } = await sb.storage.from('stubs').createSignedUrl(path, 3600);
+  if (error) throw error;
+  photoUrls.set(path, { url: data.signedUrl, until: Date.now() + 3500e3 });
+  return data.signedUrl;
+}
+const photoImg = (path, alt = '') => { const u = photoNow(path); return `<img data-photo="${esc(path)}" alt="${esc(alt)}"${u ? ` src="${esc(u)}" class="ok"` : ''}>`; };
+function fillPhotos(el) {
+  $$('img[data-photo]:not([src])', el).forEach(async img => {
+    try { img.src = await photoUrl(img.dataset.photo); } catch (e) { const f = img.closest('.polaroid'); if (f) f.classList.add('gone'); }
+  });
+}
+/* phones take huge photos: keep a 1600px copy, which is plenty for a polaroid */
+async function shrink(file) {
+  const url = URL.createObjectURL(file);
+  try {
+    const img = await new Promise((res, rej) => { const i = new Image(); i.onload = () => res(i); i.onerror = () => rej(new Error('That photo could not be opened. Try a JPEG or PNG.')); i.src = url; });
+    const k = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+    const c = document.createElement('canvas'); c.width = Math.max(1, Math.round(img.naturalWidth * k)); c.height = Math.max(1, Math.round(img.naturalHeight * k));
+    const g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, c.width, c.height);   /* a see-through PNG would turn black as a JPEG */
+    g.drawImage(img, 0, 0, c.width, c.height);
+    const blob = await new Promise(res => c.toBlob(res, 'image/jpeg', 0.84));
+    if (!blob) throw new Error('That photo could not be opened. Try a JPEG or PNG.');
+    return blob;
+  } finally { URL.revokeObjectURL(url); }
+}
+function memoryHtml(it) {
+  const m = state.mems.get(memKey(it)), head = '<div class="section-h label">Memory</div>';
+  if (state.memEdit === memKey(it)) return head + memForm(it, m);
+  if (!m) return `${head}<button type="button" class="mem-add" id="m-add"><span class="label">+ Add a photo or a note</span></button>`;
+  const who = m.updated_by ? nameOf(m.updated_by) : '';
+  return `${head}<article class="mem${m.photo ? ' has-photo' : ''}">
+    ${m.photo ? `<figure class="polaroid">${photoImg(m.photo, 'Our photo from ' + it.details.title)}</figure>` : ''}
+    <div class="mem-b">
+      ${m.how && HOW[m.how] && it.kind !== 'book' ? `<dl><div><dt class="label">How</dt><dd>${HOW[m.how]}</dd></div></dl>` : ''}
+      ${m.note ? `<p dir="auto">${esc(m.note)}</p>` : ''}
+      <footer class="label"><span>${who ? 'Added by ' + bdi(who) : ''}</span><button type="button" class="text-btn label" id="m-edit">Edit</button></footer>
+    </div>
+  </article>`;
+}
+function memForm(it, m = {}) {
+  const how = state.memDraft ? state.memDraft.how : m.how;
+  const photo = state.memDraft && state.memDraft.preview ? `<img src="${esc(state.memDraft.preview)}" alt="" class="ok">`
+    : state.memDraft && state.memDraft.drop ? '' : m.photo ? photoImg(m.photo) : '';
+  return `<form class="mem-form" id="m-form" novalidate>
+    <div class="mem-photo">
+      <figure class="polaroid${photo ? '' : ' empty'}">${photo || '<span class="label">No photo</span>'}</figure>
+      <div class="mem-photo-acts">
+        <label class="secondary" for="m-file">${photo ? 'Change photo' : 'Add photo'}</label>
+        <input type="file" id="m-file" accept="image/*" class="sr-only">
+        ${photo ? '<button type="button" class="text-btn label" id="m-unphoto">Remove photo</button>' : ''}
+      </div>
+    </div>
+    ${it.kind !== 'book' ? `<div class="f"><span class="label" id="m-how-l">How</span><div class="seg label how" role="group" aria-labelledby="m-how-l">${Object.entries(HOW).map(([k, v]) =>
+      `<button type="button" data-how="${k}" aria-pressed="${how === k}" class="${how === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>` : ''}
+    <label class="f" for="m-note"><span class="label">Note</span><textarea id="m-note" maxlength="1000" dir="auto" placeholder="Write a note…"></textarea></label>
+    <div class="form-actions">${m.kind ? '<button type="button" class="text-btn label danger" id="m-del">Delete</button>' : ''}<span class="sp"></span>
+      <button type="button" class="text-btn label" id="m-cancel">Cancel</button><button class="primary" id="m-save">Save</button></div>
+  </form>`;
+}
+function wireMemory(it, el) {
+  fillPhotos(el);
+  const pic = $('.mem .polaroid img', el);
+  if (pic) { pic.tabIndex = 0; pic.setAttribute('role', 'button'); pic.setAttribute('aria-label', 'Open the photo');
+    pic.onclick = () => viewPhoto(pic); pic.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); viewPhoto(pic); } }; }
+  const key = memKey(it), m = state.mems.get(key);
+  const add = $('#m-add', el), edit = $('#m-edit', el);
+  const open = () => { state.memEdit = key; state.memDraft = { how: m ? m.how : null }; renderItem(); };
+  if (add) add.onclick = open;
+  if (edit) edit.onclick = open;
+  const form = $('#m-form', el); if (!form) return;
+  const d = state.memDraft || (state.memDraft = { how: m ? m.how : null });
+  const note = $('#m-note', form);
+  note.value = d.note ?? (m && m.note) ?? '';
+  const keep = () => { state.dirty = true; d.note = note.value; };
+  note.oninput = keep;
+  $$('[data-how]', form).forEach(b => b.onclick = () => { keep(); d.how = d.how === b.dataset.how ? null : b.dataset.how; renderItem(); });
+  $('#m-file', form).onchange = async e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    keep();
+    try {
+      const blob = await shrink(file);
+      if (d.preview) URL.revokeObjectURL(d.preview);
+      d.blob = blob; d.preview = URL.createObjectURL(blob); d.drop = false;
+      renderItem();
+    } catch (err) { toast(err.message); }
+  };
+  const un = $('#m-unphoto', form);
+  if (un) un.onclick = () => { keep(); if (d.preview) URL.revokeObjectURL(d.preview); d.blob = null; d.preview = null; d.drop = true; renderItem(); };
+  const close = () => { if (d.preview) URL.revokeObjectURL(d.preview); state.memEdit = null; state.memDraft = null; state.dirty = false; renderItem(); };
+  $('#m-cancel', form).onclick = close;
+  const del = $('#m-del', form);
+  if (del) del.onclick = async () => {
+    if (!(await ask('Delete this memory?', m && m.photo ? 'The photo is deleted too.' : '', 'Delete'))) return;
+    try {
+      await state.store.remove('memories', { kind: it.kind, item_id: it.id });
+      state.mems.delete(key);
+      if (m && m.photo) sb.storage.from('stubs').remove([m.photo]).catch(() => {});
+      close(); toast('Deleted');
+    } catch (err) { toast('Could not delete: ' + why(err)); }
+  };
+  form.onsubmit = async e => {
+    e.preventDefault();
+    const btn = $('#m-save', form); btn.disabled = true;
+    const was = state.mems.get(key) || null;
+    let photo = d.drop ? null : (was && was.photo) || null, uploaded = null;
+    try {
+      if (d.blob) {
+        uploaded = `${it.kind}/${it.id}/${uuid()}.jpg`;
+        const { error } = await sb.storage.from('stubs').upload(uploaded, await d.blob.arrayBuffer(), { contentType: 'image/jpeg', upsert: false });
+        if (error) { uploaded = null; throw error; }
+        photo = uploaded;
+      }
+      const row = { kind: it.kind, item_id: it.id, place: null, how: it.kind !== 'book' ? d.how || null : null,
+        note: note.value.trim() || null, photo, updated_by: state.me.id, updated_at: nowISO() };
+      if (!row.how && !row.note && !row.photo) {
+        if (was) await state.store.remove('memories', { kind: it.kind, item_id: it.id });
+        state.mems.delete(key);
+      } else {
+        await state.store.upsert('memories', row, ['kind', 'item_id']);
+        state.mems.set(key, row);
+        if (uploaded && d.preview) photoUrls.set(uploaded, { url: d.preview, until: Date.now() + 3500e3 });
+      }
+      if (was && was.photo && was.photo !== photo) sb.storage.from('stubs').remove([was.photo]).catch(() => {});
+      state.memEdit = null; state.memDraft = null; state.dirty = false;
+      renderItem(); toast(state.mems.has(key) ? 'Saved' : 'Deleted');
+    } catch (err) {
+      if (uploaded) sb.storage.from('stubs').remove([uploaded]).catch(() => {});
+      btn.disabled = false; toast('Could not save: ' + why(err));
+    }
+  };
+}
+/* a photo, full screen: tap anywhere or Escape to close */
+function viewPhoto(img) {
+  if (!img.src || $('.photo-ov')) return;
+  const ov = document.createElement('div');
+  ov.className = 'photo-ov'; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', 'Photo');
+  ov.innerHTML = `<img src="${esc(img.src)}" alt="${esc(img.alt)}"><button type="button" class="x" aria-label="Close">✕</button>`;
+  const close = () => { document.removeEventListener('keydown', key, true); ov.classList.add('out'); holdStill(false); setTimeout(() => ov.remove(), calm() ? 0 : 200); img.focus({ preventScroll: true }); };
+  const key = e => { if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); } else if (e.key === 'Tab') { e.preventDefault(); $('.x', ov).focus(); } };
+  ov.onclick = close;
+  document.addEventListener('keydown', key, true);
+  document.body.appendChild(ov); holdStill(true);
+  $('.x', ov).focus({ preventScroll: true });
+}
+/* every stub we kept, newest night first, on Us */
+function stubsHtml() {
+  if (!memOn()) return '';
+  const list = [...state.mems.values()].map(m => ({ m, it: state.items[m.kind] && state.items[m.kind].get(String(m.item_id)) })).filter(x => x.it)
+    .map(x => ({ ...x, when: x.it.date || String(x.m.updated_at || '').slice(0, 10) })).sort((a, b) => String(b.when).localeCompare(String(a.when)));
+  const head = `<div class="section-h label"><span>Memories</span></div>`;
+  if (!list.length) return `<section class="stubs">${head}<div class="empty"><strong>No memories yet</strong>Add one from any film, show or book.</div></section>`;
+  return `<section class="stubs">${head}<ol class="tl">${list.map(({ m, it }, i) => {
+    const d = asDate(it.date || m.updated_at);
+    return `<li style="--i:${Math.min(i, 12)}"><a href="${itemHref(it)}" class="tl-a">
+      <span class="tl-d label"><b>${d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>${esc(d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }))}</span>
+      <span class="tl-pic">${m.photo ? `<figure class="polaroid">${photoImg(m.photo)}</figure>` : `<span class="tl-art">${artBox(it.kind, it.details, 'thumb')}</span>`}</span>
+      <span class="tl-b"><b class="t">${bdi(it.details.title)}</b>${it.kind !== 'book' && HOW[m.how] ? `<span class="tl-where">${HOW[m.how]}</span>` : ''}${m.note ? `<span class="tl-note" dir="auto">${esc(m.note)}</span>` : ''}</span>
+    </a></li>`;
+  }).join('')}</ol></section>`;
+}
+
+/* ---------- our year: a few cards to tap through, from what we finished that year ---------- */
+const MONTHS = ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+function doneIn(year) {
+  const out = [];
+  for (const [kind, K] of Object.entries(KINDS)) for (const it of state.items[kind].values())
+    if (it.status === K.done && it.date && String(it.date).slice(0, 4) === String(year)) out.push(it);
+  return out;
+}
+function wrapYears() {
+  const ys = new Set();
+  for (const [kind, K] of Object.entries(KINDS)) for (const it of state.items[kind].values()) if (it.status === K.done && it.date) ys.add(Number(String(it.date).slice(0, 4)));
+  return [...ys].filter(Boolean).sort((a, b) => b - a);
+}
+function wrapSlides(year) {
+  const all = doneIn(year), by = k => all.filter(it => it.kind === k);
+  const films = by('film'), shows = by('show'), books = by('book');
+  const p = isCloud() ? partner() : null, now = new Date(), soFar = year === now.getFullYear() && !(now.getMonth() === 11 && now.getDate() === 31);
+  const slides = [];
+  const num = n => n.toLocaleString('en-GB');
+  slides.push({ cls: 'w-intro', html: `<div class="w-kick label">${soFar ? 'So far' : 'Our year'}</div><div class="w-year">${year}</div>
+    <div class="couple" data-art="plain" role="img" aria-label="A lime and a clementine holding hands"></div>
+    <p class="w-sub">Films, shows and books${soFar ? ', up to today' : ''}.</p>` });
+  if (films.length) {
+    const mins = films.reduce((s, it) => s + (it.details.runtime || 0), 0), hours = Math.round(mins / 60);
+    slides.push({ cls: 'w-red', html: `<div class="w-kick label">Films</div><div class="w-big">${num(films.length)}</div><p class="w-sub">${films.length === 1 ? 'film' : 'films'} watched together${hours ? `, about ${plural(hours, 'hour', 'hours')} in all` : ''}.</p>
+      <div class="w-strip">${films.slice().sort((a, b) => String(a.date).localeCompare(String(b.date))).slice(-7).map(it => `<span>${artBox('film', it.details, 'card')}</span>`).join('')}</div>` });
+  }
+  if (shows.length || books.length) {
+    const eps = shows.reduce((s, it) => s + (it.details.episodes || 0), 0), pages = books.reduce((s, it) => s + (it.details.pages || 0), 0);
+    slides.push({ cls: 'w-paper', html: `<div class="w-two">
+      ${shows.length ? `<div><div class="w-kick label">Shows</div><div class="w-big">${num(shows.length)}</div><p class="w-sub">${shows.length === 1 ? 'show' : 'shows'} finished${eps ? `, ${num(eps)} episodes` : ''}</p></div>` : ''}
+      ${books.length ? `<div><div class="w-kick label">Books</div><div class="w-big">${num(books.length)}</div><p class="w-sub">${books.length === 1 ? 'book' : 'books'} read${pages ? `, ${num(pages)} pages` : ''}</p></div>` : ''}
+    </div>` });
+  }
+  const months = new Array(12).fill(0); for (const it of all) months[Number(String(it.date).slice(5, 7)) - 1]++;
+  const top = Math.max(...months);
+  if (all.length >= 3 && top >= 2) {
+    const mi = months.indexOf(top);
+    slides.push({ cls: 'w-dark', html: `<div class="w-kick label">Busiest month</div><div class="w-mid">${MONTHS[mi]}</div><p class="w-sub">${plural(top, 'thing', 'things')} finished.</p>
+      <div class="w-bars" aria-hidden="true">${months.map((n, i) => `<i style="--h:${top ? Math.max(4, Math.round(n / top * 100)) : 4}%"${i === mi ? ' class="on"' : ''}><b>${MONTHS[i][0]}</b></i>`).join('')}</div>` });
+  }
+  const rated = all.map(it => ({ it, avg: avgFor(it.kind, it.id) })).filter(x => x.avg != null).sort((a, b) => b.avg - a.avg || String(b.it.date).localeCompare(String(a.it.date)));
+  if (rated.length) {
+    const fav = rated[0].it, rs = revsFor(fav.kind, fav.id).filter(r => r.stars != null);
+    slides.push({ cls: 'w-paper', html: `<div class="w-kick label">Our favourite</div>
+      <div class="w-poster">${artBox(fav.kind, fav.details, 'card')}</div><div class="w-title">${bdi(fav.details.title)}</div>
+      <div class="w-stars">${rs.map(r => `<span>${miniSeal(r.user_id)}${starsEl(r.stars)}</span>`).join('')}</div>` });
+  }
+  if (p) {
+    const pairs = tastePairs(p).filter(x => all.includes(x.it)), gap = pairs.filter(x => x.d >= 1).sort((a, b) => b.d - a.d)[0];
+    if (gap) slides.push({ cls: 'w-red', html: `<div class="w-kick label">We disagreed most on</div>
+      <div class="w-poster sm">${artBox(gap.it.kind, gap.it.details, 'card')}</div><div class="w-title">${bdi(gap.it.details.title)}</div>
+      <div class="w-stars"><span>${miniSeal(state.me.id)}${starsEl(gap.a)}</span><span>${miniSeal(p.id)}${starsEl(gap.b)}</span></div>` });
+  }
+  const genres = new Map(); for (const it of [...films, ...shows]) for (const g of it.details.genres || []) genres.set(g, (genres.get(g) || 0) + 1);
+  const g = [...genres.entries()].sort((a, b) => b[1] - a[1]);
+  if (g.length && g[0][1] >= 2) slides.push({ cls: 'w-dark', html: `<div class="w-kick label">Most watched</div><div class="w-mid">${esc(g[0][0])}</div>
+    <p class="w-sub">${g.slice(1, 4).map(x => esc(x[0])).join(', ')}${g.length > 1 ? ' after that.' : ''}</p>` });
+  if (p) {
+    const mine = all.filter(it => it.added_by === state.me.id).length, theirs = all.filter(it => it.added_by === p.id).length;
+    if (mine + theirs >= 2) slides.push({ cls: 'w-paper', html: `<div class="w-kick label">Who picked</div>
+      <div class="w-who"><div>${sealHtml(state.me.id, state.me.name)}<b>${mine}</b><span class="label">${esc(state.me.name)}</span></div><div>${sealHtml(p.id, p.name)}<b>${theirs}</b><span class="label">${bdi(p.name)}</span></div></div>
+      <p class="w-sub">Of what we finished, who put it on the list.</p>` });
+  }
+  if (memOn()) {
+    const ms = [...state.mems.values()].filter(m => { const it = state.items[m.kind] && state.items[m.kind].get(String(m.item_id)); return it && all.includes(it); });
+    if (ms.length) {
+      const pics = ms.filter(m => m.photo).slice(0, 4);
+      slides.push({ cls: 'w-red', html: `<div class="w-kick label">Memories</div><div class="w-big">${ms.length}</div><p class="w-sub">${ms.length === 1 ? 'memory' : 'memories'} kept.</p>
+        ${pics.length ? `<div class="w-pics">${pics.map(m => `<figure class="polaroid">${photoImg(m.photo)}</figure>`).join('')}</div>` : ''}` });
+    }
+  }
+  slides.push({ cls: 'w-intro', html: `<div class="w-year sm">${year}</div><p class="w-sub">${plural(all.length, 'thing', 'things')} together${soFar ? ' so far' : ''}.</p>
+    <button type="button" class="primary w-close">Close</button>` });
+  return slides;
+}
+function openWrapped(year) {
+  if ($('.wrap')) return;
+  const slides = wrapSlides(year);
+  let i = 0;
+  const ov = document.createElement('div');
+  ov.className = 'wrap'; ov.tabIndex = -1; ov.setAttribute('role', 'dialog'); ov.setAttribute('aria-modal', 'true'); ov.setAttribute('aria-label', `Our ${year}`);
+  ov.innerHTML = `<div class="w-bar" aria-hidden="true">${slides.map(() => '<i><b></b></i>').join('')}</div>
+    <button type="button" class="x" aria-label="Close">✕</button>
+    <div class="w-stage" aria-live="polite"></div>
+    <button type="button" class="w-nav prev" aria-label="Previous"></button><button type="button" class="w-nav next" aria-label="Next"></button>`;
+  const stage = $('.w-stage', ov), bars = $$('.w-bar i', ov);
+  const show = n => {
+    i = Math.max(0, Math.min(slides.length - 1, n));
+    stage.className = 'w-stage ' + slides[i].cls;
+    ov.dataset.tone = slides[i].cls;
+    stage.innerHTML = `<div class="w-slide">${slides[i].html}</div>`;
+    bars.forEach((b, k) => b.className = k < i ? 'done' : k === i ? 'now' : '');
+    fillPhotos(stage);
+    const c = $('.w-close', stage); if (c) c.onclick = e => { e.stopPropagation(); close(); };
+  };
+  const close = () => { document.removeEventListener('keydown', key, true); ov.classList.add('out'); holdStill(false); setTimeout(() => ov.remove(), calm() ? 0 : 250); const b = $('#wrap-go'); if (b) b.focus({ preventScroll: true }); };
+  const key = e => {
+    if (e.key === 'Escape') { e.preventDefault(); e.stopPropagation(); close(); }
+    else if (e.key === 'ArrowRight' || e.key === ' ') { e.preventDefault(); if (i < slides.length - 1) show(i + 1); }
+    else if (e.key === 'ArrowLeft') { e.preventDefault(); show(i - 1); }
+  };
+  $('.x', ov).onclick = close;
+  $('.prev', ov).onclick = () => show(i - 1);
+  $('.next', ov).onclick = () => { if (i < slides.length - 1) show(i + 1); };
+  /* swipe like a story */
+  let sx = null;
+  ov.addEventListener('touchstart', e => { sx = e.touches[0].clientX; }, { passive: true });
+  ov.addEventListener('touchend', e => { if (sx == null) return; const dx = e.changedTouches[0].clientX - sx; sx = null; if (Math.abs(dx) > 50) show(i + (dx < 0 ? 1 : -1)); }, { passive: true });
+  document.addEventListener('keydown', key, true);
+  document.body.appendChild(ov); holdStill(true);
+  show(0);
+  ov.focus({ preventScroll: true });
+}
+function wrapHtml() {
+  const ys = wrapYears(); if (!ys.length) return '';
+  const y = ys[0];
+  return `<section class="wrapped">
+    <div class="section-h label"><span>Our year</span></div>
+    <button type="button" class="wrap-card" id="wrap-go" data-year="${y}">
+      <span class="wrap-y">${y}</span><span class="wrap-t"><b>${y === new Date().getFullYear() ? 'Our year so far' : `Our ${y}`}</b><small>${plural(doneIn(y).length, 'thing', 'things')} finished · tap to see</small></span><span class="wrap-arrow" aria-hidden="true">→</span>
+    </button>
+    ${ys.length > 1 ? `<div class="wrap-more label">${ys.slice(1).map(x => `<button type="button" class="text-btn label" data-year="${x}">${x}</button>`).join('')}</div>` : ''}
+  </section>`;
+}
+
+/* ---------- map: places we've been, a pin with the date and a note ---------- */
+/* Google Maps loads only when the Map tab is first opened (or quietly once the app is idle), so nothing else gets slower.
+   One row per visit; visits to the same Google place share its pin. */
+const MAP_START = { center: { lat: 38, lng: 20 }, zoom: 3 };   /* Europe and Egypt, until there are places to show */
+const PLACE_FIELDS = ['id', 'displayName', 'formattedAddress', 'location'];
+const mapState = { map: null, lib: null, failed: '', dark: null, markers: new Map(), draftPin: null, mePin: null,
+  sel: null, draft: null, editing: false, sugg: [], token: null, seq: 0, fitted: false };
+let mapsLoading = null;
+const placesOn = () => !blocked('places');
+const placeList = () => [...state.places.values()].sort((a, b) =>
+  String(b.visited_on).localeCompare(String(a.visited_on)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+/* every visit to the same place: by Google's id, or by the exact spot for a place without one */
+const visitsOf = p => placeList().filter(x => p.place_id ? x.place_id === p.place_id : (!x.place_id && x.lat === p.lat && x.lng === p.lng));
+const pinKey = p => p.place_id || `${p.lat},${p.lng}`;
+const gmapsUrl = p => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lng}`)}${p.place_id ? `&query_place_id=${encodeURIComponent(p.place_id)}` : ''}`;
+
+function loadMaps() {
+  if (window.google && google.maps && google.maps.importLibrary) return Promise.resolve();
+  if (!C.MAPS_KEY) return Promise.reject(new Error('nokey'));
+  if (!mapsLoading) mapsLoading = new Promise((resolve, reject) => {
+    window.__mapsReady = () => { delete window.__mapsReady; resolve(); };
+    /* Google calls this when it refuses the key (wrong site, API not switched on, no billing) */
+    window.gm_authFailure = () => { mapState.failed = 'key'; mapMessage(); };
+    const s = document.createElement('script');
+    s.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(C.MAPS_KEY)}&v=weekly&loading=async&callback=__mapsReady`;
+    s.async = true;
+    s.onerror = () => { mapsLoading = null; s.remove(); reject(new Error('offline')); };
+    document.head.appendChild(s);
+  });
+  return mapsLoading;
+}
+async function mapLibs() {
+  if (!mapState.lib) {
+    await loadMaps();
+    const [core, maps, marker, places] = await Promise.all(['core', 'maps', 'marker', 'places'].map(n => google.maps.importLibrary(n)));
+    mapState.lib = { core, maps, marker, places };
+  }
+  return mapState.lib;
+}
+
+function renderMap() {
+  const el = $('#view-map');
+  if (!placesOn()) {
+    mapState.shell = false;
+    el.innerHTML = `<div class="mapv"><div class="programme"><h1 class="shelf-h">Map</h1></div>
+      <div class="empty"><strong>One more step</strong>The map needs the places table. Apply the database migrations in Supabase, then refresh this page.</div></div>`;
+    return;
+  }
+  if (!mapState.shell || !$('#map-canvas', el)) {
+    mapState.shell = true;
+    mapState.map = null; mapState.markers = new Map(); mapState.draftPin = null; mapState.mePin = null; mapState.fitted = false;
+    el.innerHTML = `<div class="mapv">
+      <h1 class="sr-only">Map</h1>
+      <div class="map-box">
+        <div class="map-canvas" id="map-canvas" role="region" aria-label="Map"></div>
+        <div class="map-search">
+          <label class="search map-q" for="map-q">
+            <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
+            <input id="map-q" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" enterkeyhint="search"
+              role="combobox" aria-expanded="false" aria-controls="map-sugg" aria-autocomplete="list">
+          </label>
+          <div class="results map-sugg" id="map-sugg" role="listbox" aria-label="Places" hidden></div>
+        </div>
+        <button type="button" class="map-me" id="map-me" aria-label="Show where I am">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3.5"/><path d="M12 2.5v3M12 18.5v3M2.5 12h3M18.5 12h3"/><circle cx="12" cy="12" r="7"/></svg>
+        </button>
+        <div class="map-msg" id="map-msg" hidden></div>
+        <div class="map-card" id="map-card" hidden></div>
+      </div>
+      <section class="places" aria-labelledby="places-h">
+        <div class="section-h label"><span id="places-h">Places</span><span id="places-n"></span></div>
+        <div id="places-list"></div>
+      </section>
+    </div>`;
+    wireMap(el);
+  }
+  const r = state.route;
+  if (r && r.id && state.places.has(r.id)) { mapState.sel = r.id; mapState.draft = null; mapState.editing = false; }
+  drawPlaces();
+  drawCard();
+  startMap();
+}
+/* fresh data: pins, list and card catch up without rebuilding the map */
+function paintMap() {
+  if (!placesOn() || !mapState.shell) { renderMap(); return; }
+  if (mapState.sel && !state.places.has(mapState.sel)) { mapState.sel = null; mapState.editing = false; }
+  drawPlaces();
+  if (!typing()) drawCard();
+  drawPins(false);
+}
+
+async function startMap() {
+  const dark = document.documentElement.dataset.mode === 'evening';
+  /* the colours are fixed when the map is made: a new theme needs a new map */
+  if (mapState.map && mapState.dark !== dark) { for (const m of mapState.markers.values()) m.map = null; mapState.markers.clear(); mapState.map = null; mapState.draftPin = null; mapState.mePin = null; }
+  if (mapState.map || mapState.starting) { drawPins(false); return; }
+  mapState.starting = true;
+  try {
+    const { maps } = await mapLibs();
+    const el = $('#map-canvas'); if (!el) return;
+    el.innerHTML = '';
+    mapState.dark = dark;
+    mapState.map = new maps.Map(el, { ...MAP_START, mapId: C.MAP_ID || 'DEMO_MAP_ID', colorScheme: dark ? 'DARK' : 'LIGHT',
+      disableDefaultUI: true, zoomControl: !(window.matchMedia && matchMedia('(pointer: coarse)').matches),   /* phones pinch */
+      clickableIcons: true, gestureHandling: 'greedy', keyboardShortcuts: true });
+    mapState.map.addListener('click', onMapClick);
+    if (mapState.failed !== 'key') mapState.failed = '';
+    mapMessage();
+    drawPins(true);
+  } catch (e) {
+    mapState.failed = e && e.message === 'nokey' ? 'nokey' : 'offline';
+    mapMessage();
+  } finally { mapState.starting = false; }
+}
+function mapMessage() {
+  const box = $('#map-msg'); if (!box) return;
+  const text = { nokey: 'The map needs a Google Maps key in config.js. See README.md.',
+    offline: 'The map needs a connection. Your places are listed below.',
+    key: 'Google refused the map key. Check it in Google Cloud (see README.md).' }[mapState.failed];
+  box.hidden = !text; box.textContent = text || '';
+  $('.map-box').classList.toggle('dead', !!text);
+}
+
+/* our pins: her lime and clementine, stuck in the map on a silver pin (the blue dot for "you are here" stays plain) */
+const PAIR = '<img src="art/lime.webp" alt="" draggable="false"><img src="art/clementine.webp" alt="" draggable="false">';
+function pinEl(cls) {
+  const d = document.createElement('div'); d.className = 'pin ' + cls;
+  d.innerHTML = cls === 'me' ? '<i></i>' : `<span class="pin-pair">${PAIR}</span><i class="pin-needle"></i>`;
+  return d;
+}
+function drawPins(fit) {
+  if (!mapState.map) return;
+  const { marker } = mapState.lib;
+  const groups = new Map();
+  for (const p of placeList()) if (!groups.has(pinKey(p))) groups.set(pinKey(p), p);   /* newest visit stands for the place */
+  for (const [k, m] of mapState.markers) if (!groups.has(k)) { m.map = null; mapState.markers.delete(k); }
+  const selKey = mapState.sel && state.places.has(mapState.sel) ? pinKey(state.places.get(mapState.sel)) : null;
+  for (const [k, p] of groups) {
+    let m = mapState.markers.get(k);
+    if (!m) {
+      m = new marker.AdvancedMarkerElement({ map: mapState.map, position: { lat: p.lat, lng: p.lng }, title: p.name, content: pinEl('saved'), gmpClickable: true });
+      m.addEventListener('gmp-click', () => { const top = placeList().find(x => pinKey(x) === k); if (top) selectPlace(top.id, false); });
+      mapState.markers.set(k, m);
+    } else { m.position = { lat: p.lat, lng: p.lng }; m.title = p.name; }
+    m.content.classList.toggle('on', k === selKey);
+    m.zIndex = k === selKey ? 10 : null;
+  }
+  const d = mapState.draft;
+  if (d && !mapState.editing) {
+    if (!mapState.draftPin) mapState.draftPin = new marker.AdvancedMarkerElement({ map: mapState.map, content: pinEl('new'), zIndex: 20 });
+    mapState.draftPin.position = { lat: d.lat, lng: d.lng }; mapState.draftPin.map = mapState.map;
+  } else if (mapState.draftPin) mapState.draftPin.map = null;
+  if (fit) {
+    const r = state.route;
+    if (r && r.id && state.places.has(r.id)) focusPlace(state.places.get(r.id));
+    else if (!mapState.fitted) fitAll();
+  }
+}
+function fitAll() {
+  const all = placeList(); if (!mapState.map || !all.length) return;
+  mapState.fitted = true;
+  if (all.length === 1) { mapState.map.setCenter({ lat: all[0].lat, lng: all[0].lng }); mapState.map.setZoom(15); return; }
+  const b = new mapState.lib.core.LatLngBounds();
+  for (const p of all) b.extend({ lat: p.lat, lng: p.lng });
+  mapState.map.fitBounds(b, 56);
+}
+function focusPlace(p) {
+  if (!mapState.map) return;
+  mapState.fitted = true;
+  mapState.map.panTo({ lat: p.lat, lng: p.lng });
+  if ((mapState.map.getZoom() || 0) < 15) mapState.map.setZoom(16);
+  /* the card covers the bottom of the map on a phone: move the pin up into the clear space above it */
+  const card = $('#map-card'), box = $('.map-box');
+  if (!card || card.hidden || !box) return;
+  const b = box.getBoundingClientRect(), c = card.getBoundingClientRect(), mid = b.left + b.width / 2;
+  if (c.left < mid && c.right > mid) {
+    const free = Math.max(0, c.top - b.top);
+    mapState.map.panBy(0, Math.round(b.height / 2 - free / 2));
+  }
+}
+
+function drawPlaces() {
+  const all = placeList(), list = $('#places-list'); if (!list) return;
+  $('#places-n').textContent = all.length ? plural(all.length, 'visit', 'visits') : '';
+  if (!all.length) { list.innerHTML = '<div class="empty"><strong>No places yet</strong>Search for a place, or tap one on the map.</div>'; return; }
+  let year = null;
+  const yearsShown = new Set(all.map(p => String(p.visited_on).slice(0, 4))).size > 1;
+  list.innerHTML = all.map(p => {
+    const y = String(p.visited_on).slice(0, 4);
+    const head = yearsShown && y !== year ? `<h3 class="label places-y">${esc(y)}</h3>` : '';
+    year = y;
+    return `${head}<button type="button" class="pl-row${p.id === mapState.sel ? ' on' : ''}" data-place="${esc(p.id)}">
+      <span class="pl-pair" aria-hidden="true">${PAIR}</span>
+      <span class="pl-t"><b>${bdi(p.name)}</b>${p.note ? `<small dir="auto">${esc(p.note)}</small>` : p.address ? `<small>${bdi(p.address)}</small>` : ''}</span>
+      <span class="label pl-d">${esc(fmtShort(p.visited_on))}</span></button>`;
+  }).join('');
+}
+
+function drawCard() {
+  const card = $('#map-card'); if (!card) return;
+  const p = mapState.sel && state.places.get(mapState.sel), d = mapState.draft;
+  if (!p && !d) { card.hidden = true; card.innerHTML = ''; return; }
+  card.hidden = false;
+  if (d || mapState.editing) { placeForm(card, mapState.editing ? p : d); return; }
+  const visits = visitsOf(p), others = visits.filter(x => x.id !== p.id);
+  card.innerHTML = `<article class="pl-card" aria-labelledby="pl-h">
+    <button type="button" class="x" data-pl="close" aria-label="Close">✕</button>
+    <h2 id="pl-h">${bdi(p.name)}</h2>
+    ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
+    <p class="label pl-when">${esc(fmtLong(p.visited_on))}</p>
+    ${p.note ? `<p class="pl-note" dir="auto">${esc(p.note)}</p>` : ''}
+    ${others.length ? `<p class="pl-more label">Also here: ${others.map(x => `<button type="button" class="text-btn label" data-visit="${esc(x.id)}">${esc(fmtShort(x.visited_on))}</button>`).join(' ')}</p>` : ''}
+    <footer class="pl-foot label">
+      <span>${addedBy(p) ? 'Added by ' + bdi(nameOf(p.added_by)) : ''}</span>
+      <a class="text-btn label" href="${esc(gmapsUrl(p))}" target="_blank" rel="noopener">Open in Google Maps</a>
+    </footer>
+    <div class="pl-acts">
+      <button type="button" class="text-btn label" data-pl="again">Another visit</button>
+      <button type="button" class="text-btn label" data-pl="edit">Edit</button>
+      <button type="button" class="text-btn label danger" data-pl="del">Delete</button>
+    </div>
+  </article>`;
+}
+function placeForm(card, p) {
+  const isNew = !mapState.editing;
+  card.innerHTML = `<form class="pl-card pl-form" novalidate aria-labelledby="pl-h">
+    <button type="button" class="x" data-pl="cancel" aria-label="Cancel">✕</button>
+    <h2 id="pl-h" class="sr-only">${isNew ? 'Add this place' : 'Edit this place'}</h2>
+    <label class="field"><span class="label">Name</span><input id="pl-name" type="text" maxlength="200" required value="${esc(p.name || '')}" dir="auto" autocomplete="off"></label>
+    ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
+    <label class="field"><span class="label">Date</span><input id="pl-date" type="date" required max="${today()}" value="${esc(p.visited_on || today())}"></label>
+    <label class="field"><span class="label">Note</span><textarea id="pl-note" rows="3" maxlength="4000" dir="auto" placeholder="What we did there">${esc(p.note || '')}</textarea></label>
+    <div class="pl-acts"><button type="button" class="text-btn label" data-pl="cancel">Cancel</button><button class="primary" id="pl-save">Save</button></div>
+  </form>`;
+  const form = $('form', card);
+  form.onsubmit = e => { e.preventDefault(); savePlace(p, isNew); };
+}
+
+async function savePlace(p, isNew) {
+  const name = $('#pl-name').value.trim(), date = $('#pl-date').value, note = $('#pl-note').value.trim();
+  if (!name) { toast('Give the place a name'); $('#pl-name').focus(); return; }
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Pick the date you went'); $('#pl-date').focus(); return; }
+  const btn = $('#pl-save'); btn.disabled = true;
+  const row = isNew
+    ? { id: uuid(), place_id: p.place_id || null, name, address: p.address || null, lat: p.lat, lng: p.lng, visited_on: date, note: note || null,
+        added_by: isCloud() ? state.me.id : null, created_at: nowISO(), updated_at: nowISO() }
+    : { ...p, name, visited_on: date, note: note || null, updated_at: nowISO() };
+  try {
+    await state.store.upsert('places', row, ['id']);
+    state.places.set(row.id, row);
+    mapState.draft = null; mapState.editing = false; mapState.sel = row.id;
+    if (document.activeElement) document.activeElement.blur();
+    paintMap(); drawCard(); toast('Saved');
+  } catch (err) { btn.disabled = false; toast('Could not save: ' + why(err)); }
+}
+function deletePlace(p) {
+  const ref = {};
+  state.places.delete(p.id);
+  mapState.sel = null;
+  ref.held = hold({ op: 'remove', table: 'places', match: { id: p.id } });
+  paintMap(); drawCard();
+  toast('Deleted', { label: 'Undo', run: () => {
+    if (!unhold(ref.held)) { toast('Too late to undo'); return; }
+    state.places.set(p.id, p); mapState.sel = p.id; paintMap(); drawCard();
+  } });
+}
+
+function selectPlace(id, pan = true) {
+  const p = state.places.get(id); if (!p) return;
+  mapState.sel = id; mapState.draft = null; mapState.editing = false;
+  closeSugg();
+  drawPlaces(); drawCard(); drawPins(false);
+  if (pan) focusPlace(p);
+}
+function closeCard() {
+  mapState.sel = null; mapState.draft = null; mapState.editing = false;
+  drawPlaces(); drawCard(); drawPins(false);
+}
+/* a place from Google, about to be added (or the visits we already have there) */
+function offerPlace(gp) {
+  const have = gp.place_id && placeList().find(x => x.place_id === gp.place_id);
+  if (have) { selectPlace(have.id); return; }
+  mapState.sel = null; mapState.editing = false;
+  mapState.draft = { ...gp, visited_on: today(), note: '' };
+  drawPlaces(); drawCard(); drawPins(false); focusPlace(gp);
+}
+async function fetchPlace(place) {
+  await place.fetchFields({ fields: PLACE_FIELDS });
+  const loc = place.location;
+  return { place_id: place.id, name: place.displayName || '', address: place.formattedAddress || '', lat: loc.lat(), lng: loc.lng() };
+}
+async function onMapClick(e) {
+  if (e.placeId) {
+    if (e.stop) e.stop();   /* our card, not Google's little window */
+    try { offerPlace(await fetchPlace(new mapState.lib.places.Place({ id: e.placeId }))); }
+    catch (err) { toast('Could not open that place: ' + why(err)); }
+    return;
+  }
+  if (mapState.sel || mapState.draft) closeCard();
+}
+
+/* search: Google's suggestions, near what the map shows */
+let suggT;
+function onMapSearch() {
+  const q = $('#map-q').value.trim();
+  clearTimeout(suggT);
+  if (q.length < 2) { closeSugg(); return; }
+  suggT = setTimeout(async () => {
+    const seq = ++mapState.seq;
+    try {
+      const { places } = await mapLibs();
+      if (!mapState.token) mapState.token = new places.AutocompleteSessionToken();
+      const req = { input: q, sessionToken: mapState.token };
+      const bounds = mapState.map && mapState.map.getBounds();
+      if (bounds) req.locationBias = bounds;
+      const { suggestions } = await places.AutocompleteSuggestion.fetchAutocompleteSuggestions(req);
+      if (seq !== mapState.seq) return;
+      mapState.sugg = (suggestions || []).map(s => s.placePrediction).filter(Boolean).slice(0, 6);
+      drawSugg(q);
+    } catch (err) {
+      if (seq !== mapState.seq) return;
+      mapState.sugg = [];
+      const box = $('#map-sugg'); box.hidden = false;
+      box.innerHTML = `<div class="res-msg">${esc(err && err.message === 'nokey' ? 'Search needs a Google Maps key.' : 'Search needs a connection.')}</div>`;
+    }
+  }, 180);
+}
+function drawSugg(q) {
+  const box = $('#map-sugg'), inp = $('#map-q');
+  if (!mapState.sugg.length) { box.innerHTML = `<div class="res-msg">Nothing found for “${esc(q)}”</div>`; box.hidden = false; inp.setAttribute('aria-expanded', 'true'); return; }
+  box.innerHTML = mapState.sugg.map((s, i) => `<button type="button" class="res sugg" role="option" id="sugg-${i}" data-sugg="${i}" aria-selected="false">
+    <span class="pl-pin" aria-hidden="true"></span><span class="pl-t"><b>${bdi(s.mainText ? s.mainText.text : s.text.text)}</b>${s.secondaryText ? `<small>${bdi(s.secondaryText.text)}</small>` : ''}</span></button>`).join('');
+  box.hidden = false; inp.setAttribute('aria-expanded', 'true');
+}
+function closeSugg() {
+  const box = $('#map-sugg'); if (!box) return;
+  box.hidden = true; box.innerHTML = ''; mapState.sugg = [];
+  $('#map-q').setAttribute('aria-expanded', 'false'); $('#map-q').removeAttribute('aria-activedescendant');
+}
+async function pickSugg(i) {
+  const s = mapState.sugg[i]; if (!s) return;
+  const inp = $('#map-q');
+  closeSugg(); inp.value = ''; inp.blur();
+  try { offerPlace(await fetchPlace(s.toPlace())); }
+  catch (err) { toast('Could not open that place: ' + why(err)); }
+  finally { mapState.token = null; }   /* one search, one session: Google bills it as one */
+}
+function locateMe() {
+  if (!navigator.geolocation) { toast('This phone can’t share where you are.'); return; }
+  const btn = $('#map-me'); btn.classList.add('busy');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    btn.classList.remove('busy');
+    const here = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+    if (!mapState.map) return;
+    if (!mapState.mePin) mapState.mePin = new mapState.lib.marker.AdvancedMarkerElement({ map: mapState.map, content: pinEl('me'), title: 'You are here' });
+    mapState.mePin.position = here; mapState.mePin.map = mapState.map;
+    mapState.fitted = true; mapState.map.panTo(here); mapState.map.setZoom(15);
+  }, () => { btn.classList.remove('busy'); toast('Could not find where you are.'); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 60000 });
+}
+
+function wireMap(el) {
+  const inp = $('#map-q', el);
+  inp.addEventListener('input', onMapSearch);
+  inp.addEventListener('keydown', e => {
+    const rows = $$('[data-sugg]', el);
+    if ((e.key === 'ArrowDown' || e.key === 'ArrowUp') && rows.length) {
+      e.preventDefault();
+      const i = rows.findIndex(x => x.classList.contains('active'));
+      const n = e.key === 'ArrowDown' ? (i + 1) % rows.length : (i <= 0 ? rows.length - 1 : i - 1);
+      rows.forEach((x, k) => { x.classList.toggle('active', k === n); x.setAttribute('aria-selected', String(k === n)); });
+      inp.setAttribute('aria-activedescendant', rows[n].id);
+    } else if (e.key === 'Enter') {
+      e.preventDefault();
+      const i = rows.findIndex(x => x.classList.contains('active'));
+      if (rows.length) pickSugg(i < 0 ? 0 : i);
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      if (inp.value) { inp.value = ''; closeSugg(); } else inp.blur();
+    }
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key !== 'Escape' || !state.route || state.route.v !== 'map' || e.target.matches('#map-q') || $('.ask-ov') || !$('#modal').hidden) return;
+    const card = $('#map-card'); if (!card || card.hidden) return;
+    e.preventDefault();
+    if (mapState.editing) { mapState.editing = false; drawCard(); } else closeCard();
+  });
+  $('#map-me', el).onclick = locateMe;
+  el.addEventListener('click', e => {
+    if (!e.target.closest('.map-search')) closeSugg();
+    const s = e.target.closest('[data-sugg]'); if (s) { pickSugg(Number(s.dataset.sugg)); return; }
+    const row = e.target.closest('[data-place]');
+    if (row) {
+      selectPlace(row.dataset.place);
+      const again = $(`[data-place="${CSS.escape(row.dataset.place)}"]`); if (again) again.focus({ preventScroll: true });   /* the list was redrawn */
+      $('.map-box').scrollIntoView({ block: 'nearest', behavior: calm() ? 'auto' : 'smooth' });
+      return;
+    }
+    const v = e.target.closest('[data-visit]'); if (v) { selectPlace(v.dataset.visit, false); return; }
+    const a = e.target.closest('[data-pl]'); if (!a) return;
+    const p = mapState.sel && state.places.get(mapState.sel);
+    if (a.dataset.pl === 'close' || a.dataset.pl === 'cancel') {
+      if (mapState.editing) { mapState.editing = false; drawCard(); } else closeCard();
+    } else if (a.dataset.pl === 'edit' && p) { mapState.editing = true; drawCard(); $('#pl-note').focus(); }
+    else if (a.dataset.pl === 'again' && p) {
+      mapState.draft = { place_id: p.place_id, name: p.name, address: p.address, lat: p.lat, lng: p.lng, visited_on: today(), note: '' };
+      mapState.sel = null; drawPlaces(); drawCard(); drawPins(false); $('#pl-date').focus();
+    } else if (a.dataset.pl === 'del' && p) deletePlace(p);
+  });
+  window.addEventListener('online', () => { if (mapState.failed === 'offline' && state.route && state.route.v === 'map') startMap(); });
+}
+/* once the app has settled, fetch the map's code so the tab opens at once (Google charges for showing a map, not for this) */
+function warmMaps() {
+  if (!C.MAPS_KEY) return;
+  const go = () => { if (!navigator.connection || !navigator.connection.saveData) loadMaps().catch(() => {}); };
+  if (window.requestIdleCallback) requestIdleCallback(go, { timeout: 8000 }); else setTimeout(go, 4000);
+}
+
+/* ---------- notifications on this phone (needs the push_notifications migration and the notify function; see README) ---------- */
+const pushKey = () => (C.PUSH_KEY || '').trim();
+const standalone = () => (window.matchMedia && matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true;
+const isIOS = () => /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const b64u = s => { const raw = atob((s + '='.repeat((4 - s.length % 4) % 4)).replace(/-/g, '+').replace(/_/g, '/')); return Uint8Array.from(raw, c => c.charCodeAt(0)); };
+async function pushReg() {
+  if (!('serviceWorker' in navigator) || !('PushManager' in window) || !('Notification' in window)) return null;
+  return (await navigator.serviceWorker.getRegistration()) || null;
+}
+function pushHtml() {
+  if (!isCloud() || !pushKey()) return '';
+  const p = partner(), who = p ? bdi(p.name) : 'the other one';
+  return `<section class="form-section push-sec">
+    <div class="section-h label">Notifications</div>
+    <p class="hint">Get a notification on this phone when ${who} replies, reacts, reviews or adds something.</p>
+    <div class="push-row"><span class="push-state" id="push-state" role="status">Checking…</span><button type="button" class="secondary" id="push-btn" hidden></button></div>
+  </section>`;
+}
+/* forget this phone on the server, then stop its notifications */
+async function pushOff(sub) {
+  try { await sb.from('push_subscriptions').delete().eq('endpoint', sub.endpoint); } catch (e) { /* the server forgets it once it bounces */ }
+  await sub.unsubscribe();
+}
+async function wirePush(el) {
+  const box = $('#push-state', el), btn = $('#push-btn', el); if (!box) return;
+  const say = (text, label) => { box.textContent = text; btn.hidden = !label; if (label) btn.textContent = label; };
+  const draw = async () => {
+    const reg = await pushReg().catch(() => null);
+    if (!reg) return say(isIOS() && !standalone() ? 'On iPhone, add the app to your Home Screen first (Share, then Add to Home Screen), open it from there, and turn this on.' : 'This browser cannot show notifications.');
+    if (Notification.permission === 'denied') return say('Notifications are blocked for this app. You can allow them in your phone’s settings.');
+    const sub = await reg.pushManager.getSubscription().catch(() => null);
+    if (sub) say('On for this phone.', 'Turn off'); else say('Off.', 'Turn on');
+  };
+  btn.onclick = async () => {
+    btn.disabled = true;
+    const on = btn.textContent === 'Turn on';
+    try {
+      if (on) {
+        const perm = await Notification.requestPermission();
+        if (perm !== 'granted') { await draw(); return; }
+        const reg = await pushReg(); if (!reg) throw new Error('This browser cannot show notifications.');
+        const subscribe = () => reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: b64u(pushKey()) });
+        /* not through the outbox: "on" should mean the server has it */
+        const save = async sub => {
+          const j = sub.toJSON();
+          const { error } = await sb.from('push_subscriptions').upsert({ endpoint: j.endpoint, user_id: state.me.id, p256dh: j.keys.p256dh, auth: j.keys.auth }, { onConflict: 'endpoint' });
+          if (error) throw error;
+        };
+        let sub = (await reg.pushManager.getSubscription()) || await subscribe();
+        try { await save(sub); }
+        catch (e) {
+          await sub.unsubscribe().catch(() => {});
+          if (isMissing(e)) throw new Error('Run supabase-push.sql in Supabase first.');
+          /* this phone's old address belongs to the other account (signed in here before): get a new one */
+          sub = await subscribe();
+          try { await save(sub); } catch (e2) { await sub.unsubscribe().catch(() => {}); throw e2; }
+        }
+        toast('Notifications on');
+      } else {
+        const reg = await pushReg(), sub = reg && await reg.pushManager.getSubscription();
+        if (sub) await pushOff(sub);
+        toast('Notifications off');
+      }
+    } catch (e) { toast(`Could not turn ${on ? 'on' : 'off'} notifications: ` + why(e)); }
+    finally { btn.disabled = false; await draw(); }
+  };
+  await draw();
+}
+/* a tapped notification opens the page it is about */
+if ('serviceWorker' in navigator) navigator.serviceWorker.addEventListener('message', e => {
+  const go = e.data && e.data.go;
+  if (typeof go === 'string' && /^#\/[\w/%.-]*$/.test(go) && location.hash !== go) location.hash = go;
+});
 
 /* ---------- our faces: she drew us, a lime (him) and a clementine (her) ---------- */
 const FACE = { he: 'lime', she: 'clementine' };
@@ -1499,7 +2893,7 @@ function faceOf(uid) {
 const faceImg = f => `<img src="art/${f}.webp" alt="" draggable="false">`;
 const sealHtml = (uid, name) => { const f = faceOf(uid); return `<span class="seal${f ? ' face' : ''}" aria-hidden="true">${f ? faceImg(f) : esc(initial(name))}</span>`; };
 /* each section's pair of them, standing on the perforation */
-const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes' };
+const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes', us: 'plain', map: 'plain' };
 function updateSeal() {
   const b = $('#btn-me'), f = state.me && faceOf(state.me.id);
   b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
@@ -1571,7 +2965,7 @@ function openImport(kind) {
       $('#i-prog').textContent = `Adding ${++n} of ${todo.length}…`;
       try {
         const details = await DETAILS[kind](pick.id, pick.doc);
-        const it = { kind, id: pick.id, status, details, date: null, created_at: new Date(Date.now() + n).toISOString(), season: null, episode: null };
+        const it = { kind, id: pick.id, status, details, date: null, created_at: new Date(Date.now() + n).toISOString(), season: null, episode: null, added_by: state.me.id };
         await state.store.upsert(K.table, toRow(kind, it), [K.key]); state.items[kind].set(pick.id, it);
       } catch (e) { fail++; }
     }
@@ -1741,13 +3135,17 @@ async function boot() {
     if (isCloud()) listen();
     if (cached) { const T = overlay(cached.T); state.sig = JSON.stringify(T); apply(T); route(); }
     else skeleton();
+    /* the note from the other one comes up as soon as we know their name */
+    if (cached && !state.recovery) greet();
     await refresh();
+    if (!cached && !state.recovery) greet();
   } catch (e) {
     if (state.route) offline(e);
     else { banner.hidden = false; banner.textContent = netErr(e) ? 'Could not reach the server. Check your connection, then open the app again.' : 'Something went wrong loading your list: ' + (e.message || e); }
   }
   if (!state.route) route();
   if (state.recovery) recover();
+  warmMaps();
   if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
 function recover() {

@@ -13,11 +13,8 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
 
 ## 2. Supabase (so you both see the same list)
 1. supabase.com → New project (free plan). Pick any region.
-2. SQL Editor → New query → paste everything from `supabase-setup.sql` → Run.
-   Then do the same with `supabase-v2.sql` (shows, books, notes). It only adds tables, so it is
-   safe to run on a project that already has films in it.
-   Then `supabase-v3.sql` (live sync: the other phone's changes show up at once). Without it the
-   app still catches up every minute.
+2. Create the tables: run each file in `supabase/migrations/`, oldest first (SQL Editor → New query → paste → Run),
+   or let the Supabase CLI do it (`supabase link`, then `supabase db push`).
 3. Authentication → Providers → Email → turn **off** "Confirm email" (easier for two people).
 4. Project Settings → API → copy **Project URL** and the **anon public** key into `config.js`.
 5. Authentication → URL Configuration → set **Site URL** to your site's address
@@ -42,6 +39,70 @@ The app has four sections: **Aflam** (films), **Mosalsalat** (TV shows, with the
   Shows you are watching refresh their seasons every few days, so new episodes appear.
 - Free Supabase projects pause after a week of no use; opening the dashboard and clicking
   "Restore" brings it back with your data.
+
+## Notifications (optional)
+A notification on the other one's phone when you reply, react, review, add something or keep a memory.
+Notes for each other and notebook edits never send one. Do this once, in order:
+1. On your Mac: `npx web-push generate-vapid-keys`. It prints a **public** and a **private** key.
+2. Deploy the `notify` function in `supabase/functions/notify/` (`supabase functions deploy notify`,
+   or ask Claude to deploy it). It runs with "Verify JWT" off; `supabase/config.toml` says so.
+3. Supabase → Edge Functions → **Secrets**, add four:
+   `VAPID_PUBLIC_KEY` (the public key), `VAPID_PRIVATE_KEY` (the private key),
+   `VAPID_SUBJECT` (the site's address), `PUSH_SECRET` (any long random text you make up).
+4. Tell the database where the function is, once (SQL Editor; this stays out of the repo because it holds the secret):
+   `insert into push_config (id, url, secret) values (1, 'https://<project>.supabase.co/functions/v1/notify', '<PUSH_SECRET>');`
+5. Put the **public** key in `config.js` as `PUSH_KEY`, and put the site online again.
+6. On each iPhone (iOS 16.4 or later), open the app **from the Home Screen** → Profile →
+   Notifications → Turn on. Safari tabs can't get notifications; the Home Screen app can.
+
+The private key and `PUSH_SECRET` only ever go in Supabase's Secrets and the SQL Editor, never in a file here.
+
+
+## Map
+
+The Map tab keeps the places you've been: a pin, the date and a note, shared between you. It uses Google Maps, so search
+and places are the same as in the Google Maps app. Do this once:
+
+1. console.cloud.google.com → create a project (any name).
+2. **Billing** → link a billing account. Google asks for a card, but gives a free allowance every month for each service
+   (thousands of map loads and searches); two people won't come near it.
+3. **APIs & Services → Library** → enable **Maps JavaScript API** and **Places API (New)**.
+4. **APIs & Services → Credentials → Create credentials → API key**. Edit it:
+   - Application restrictions → **Websites** → add `https://abdhatim.github.io/*` (and `http://localhost:8080/*` to try it locally).
+   - API restrictions → **Restrict key** → Maps JavaScript API and Places API (New).
+5. **Google Maps Platform → Map management → Create map ID** (type JavaScript, vector).
+6. Put the key in `config.js` as `MAPS_KEY` and the map ID as `MAP_ID`, then put the site online again.
+7. To be sure it never costs anything: **APIs & Services → Places API (New) → Quotas** → set a daily limit (for example 500 requests).
+
+The key sits in the page like the others; the website restriction is what stops anyone else using it.
+
+## Project layout
+
+```
+index.html, style.css, app.js, config.js, sw.js   the whole app: static files, no build step
+art/                                              her drawings (sources and cutting script in art/source/)
+supabase/migrations/                              the database, one dated file per change, applied in order
+supabase/functions/notify/                        the edge function that sends notifications
+tests/                                            the test suites (below)
+CLAUDE.md, .claude/, .mcp.json                    how Claude works on this repo
+```
+
+## Tests
+
+Needs Node 22.18 or later. Once: `npm install`, then `npx playwright install chromium webkit`.
+
+- `npm test`: every suite except the slow layout ones, against a stand-in Supabase, in Chrome and Safari's engines.
+- `npm run test:layout`: every page and the busy states at widths from 320 to 1440 px, light and dark, plus an accessibility scan.
+- `npm run test:all`: both. `npm test -- qa social` runs only the suites named.
+- `npm run serve`: the app at http://localhost:8080/ to try by hand. `npm run shots`: screenshots of each feature in `tests/out/tour/`.
+
+Screenshots and logs go to `tests/out/` (not committed).
+
+## Changing the database
+
+Add a new file to `supabase/migrations/` named `<yyyymmddhhmmss>_<what>.sql`; never edit one that has already run.
+Apply it with `supabase db push` (or Claude applies it through the Supabase connection in `.mcp.json`),
+and add what it does to `tests/lib/mock.js` and `tests/db/` so the tests know.
 
 ## Her drawings
 
