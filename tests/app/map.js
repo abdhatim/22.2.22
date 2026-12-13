@@ -20,8 +20,13 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       const pa = await open(m, A, '#/map');
       ok(await pa.$eval('[data-sec="map"]', e => e.classList.contains('on') && e.getAttribute('aria-current') === 'page'), 'the Map tab is current');
       ok(await pa.$eval('.searchbox', e => e.hidden), 'the masthead search makes way for the map’s own');
-      ok(await pa.$eval('#stage', e => e.classList.contains('off')), 'no drawing above the map');
+      ok(await pa.$eval('#stage', e => !e.classList.contains('off') && e.dataset.art === 'travel'), 'the two of them on top, with binoculars and a camera');
       ok(await pa.$('#map-canvas.fake-map') !== null, 'the map loads');
+      const zoom = await pa.evaluate(() => {
+        const g = new Event('gesturestart', { cancelable: true }); document.dispatchEvent(g);
+        return { meta: document.querySelector('meta[name=viewport]').content, touch: getComputedStyle(document.documentElement).touchAction, pinch: g.defaultPrevented };
+      });
+      ok(/maximum-scale=1/.test(zoom.meta) && /user-scalable=no/.test(zoom.meta) && zoom.touch === 'pan-x pan-y' && zoom.pinch, 'the page never zooms: viewport, touch and the iPhone pinch ' + JSON.stringify(zoom));
       ok(await pa.evaluate(() => window.__maps.options.mapId === 'DEMO_MAP_ID' && window.__maps.options.colorScheme === 'LIGHT'), 'light map, with a map id for the pins');
       ok((await pa.textContent('#places-list')).includes('No places yet'), 'empty: says how to add one');
       ok(await pa.title() === 'Map · 22.2.22', 'page title');
@@ -120,11 +125,16 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       await p.click('[data-plkind="been"]'); await wait(100);
       ok(await p.$eval('.pl-date-f', e => !e.hidden) && await p.inputValue('#pl-note') === 'Mint tea at night', 'Been brings the date back, and keeps the note');
       await p.click('[data-plkind="want"]'); await wait(100);
+      // she adds a place while this form is open: the form keeps Want to go and the note
+      m.db.places.push({ id: 'pl-z', place_id: 'gp-riche2', name: 'Groppi', address: 'Talaat Harb Square, Cairo', lat: 30.0489, lng: 31.2410, want: false, visited_on: '2026-12-10', note: null, added_by: B, created_at: '2026-12-10T10:00:00Z', updated_at: '2026-12-10T10:00:00Z' });
+      await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(900);
+      ok(await tabs() === 'Been 4 Want to go 1' && await p.$eval('[data-plkind="want"]', e => e.getAttribute('aria-pressed') === 'true')
+        && await p.inputValue('#pl-note') === 'Mint tea at night', 'her new place comes in, and the open form keeps Want to go and the note: ' + await tabs());
       await p.screenshot({ path: shots + ename + '-want-form.png' });
       await p.click('#pl-save'); await wait(600);
       const nw = m.db.places.find(x => x.place_id === 'gp-arabic');
       ok(nw && nw.want === true && nw.visited_on === null && nw.note === 'Mint tea at night', 'saved as want to go, with no date', JSON.stringify(nw));
-      ok(await tabs() === 'Been 3 Want to go 2' && await p.$$eval('.pin.want', x => x.length) === 2, 'it joins the list and the map: ' + await tabs());
+      ok(await tabs() === 'Been 4 Want to go 2' && await p.$$eval('.pin.want', x => x.length) === 2, 'it joins the list and the map: ' + await tabs());
 
       // we went
       await p.click('[data-place="pl-w"]'); await wait(300);
@@ -132,10 +142,21 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       ok(await p.$eval('[data-plkind="been"]', e => e.getAttribute('aria-pressed') === 'true') && await p.evaluate(() => document.activeElement.id === 'pl-date'), 'We went asks for the date');
       await p.fill('#pl-date', '2026-12-05'); await p.click('#pl-save'); await wait(600);
       const went = m.db.places.find(x => x.id === 'pl-w');
-      ok(went.want === false && went.visited_on === '2026-12-05' && m.db.places.length === 5, 'the same row moves to Been, with the date');
-      ok(await tabs() === 'Been 4 Want to go 1' && await p.$eval('[data-pltab="been"]', e => e.classList.contains('on')), 'and the Been list opens: ' + await tabs());
+      ok(went.want === false && went.visited_on === '2026-12-05' && m.db.places.length === 6, 'the same row moves to Been, with the date');
+      ok(await tabs() === 'Been 5 Want to go 1' && await p.$eval('[data-pltab="been"]', e => e.classList.contains('on')), 'and the Been list opens: ' + await tabs());
       ok((await p.textContent('#map-card')).includes('5 December 2026') && await p.$$eval('.pin.want', x => x.length) === 1, 'the card shows the date and the pin is in colour');
       ok(!p.errors.length, 'want to go: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
+    // only places we want to go: the list opens on them, not on an empty Been
+    {
+      const m = world();
+      m.db.places.push({ id: 'pl-w', place_id: 'gp-fish', name: 'Fish Garden', address: 'Zamalek, Cairo, Egypt', lat: 30.0606, lng: 31.2203, want: true, visited_on: null, note: null, added_by: B, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z' });
+      const p = await open(m, A, '#/map');
+      ok(await p.$eval('[data-pltab="want"]', e => e.classList.contains('on')) && (await p.textContent('#places-list')).includes('Fish Garden'), 'with only want-to-go places, the list opens on Want to go');
+      await p.click('[data-pltab="been"]'); await wait(200);
+      await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(600);
+      ok(await p.$eval('[data-pltab="been"]', e => e.classList.contains('on')), 'but once you pick Been, it stays');
       await p.ctx.close();
     }
 
@@ -151,6 +172,13 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       await p.click('[data-place="pl-3"]'); await wait(500);
       const card = await p.$eval('#map-card', e => { const r = e.getBoundingClientRect(), m = document.querySelector('.map-box').getBoundingClientRect(); return [r.left >= m.left - 1, r.right <= m.right + 1, r.bottom <= m.bottom + 1, r.top >= m.top - 1]; });
       ok(card.every(Boolean), tag + ': the card sits inside the map ' + card);
+      if (w < 600) {
+        const gap = await p.evaluate(() => {
+          const pin = document.querySelector('.pin.on').getBoundingClientRect(), s = document.querySelector('.map-search').getBoundingClientRect(), c = document.querySelector('#map-card').getBoundingClientRect();
+          return { pinTop: Math.round(pin.top), pinBottom: Math.round(pin.bottom), searchBottom: Math.round(s.bottom), cardTop: Math.round(c.top) };
+        });
+        ok(gap.pinTop >= gap.searchBottom && gap.pinBottom <= gap.cardTop, tag + ': the pin shows between the search box and the card ' + JSON.stringify(gap));
+      }
       ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), tag + ': no sideways scroll');
       const navOk = await p.$$eval('.sections a', xs => xs.every(a => a.scrollWidth <= a.clientWidth + 1));
       ok(navOk, tag + ': six tabs fit the bar');

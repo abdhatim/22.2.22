@@ -345,10 +345,20 @@ function listen() {
     liveT = setTimeout(() => { if ($('#modal').hidden) refresh().catch(offline); }, 350);
   }).subscribe();
 }
+/* a request that hangs (one bar, café Wi-Fi that never answers) gives up, so the app says it can't reach the server,
+   keeps changes on the phone and tries again later, instead of waiting forever. Photos get longer. */
+const NET_MS = C.NET_MS || 15000;
+const patient = (url, opts = {}) => {
+  if (opts.signal || !window.AbortController) return fetch(url, opts);
+  /* an AbortError, so supabase-js does not retry it (the app tries again itself: every minute, on focus, when back online);
+     "timed out" in its message, so the app knows it is the network (netErr) and keeps changes for later */
+  const c = new AbortController(), t = setTimeout(() => c.abort(new DOMException('Request timed out', 'AbortError')), /\/storage\/v1\//.test(String(url)) ? NET_MS * 4 : NET_MS);
+  return fetch(url, { ...opts, signal: c.signal }).finally(() => clearTimeout(t));
+};
 const cloudStore = {
   kind: 'cloud',
   async init() {
-    sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY);
+    sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { global: { fetch: patient } });
     /* the link from Forgot password signs you in; then it is time to pick a new one */
     sb.auth.onAuthStateChange(ev => { if (ev === 'PASSWORD_RECOVERY') { state.recovery = true; if (state.route) recover(); } });
     const { data } = await sb.auth.getSession();
@@ -631,7 +641,7 @@ function route() {
   chrome();
   const stage = $('#stage');
   stage.dataset.art = STAGE[state.section] || 'plain';
-  stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us'));
+  stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us' || r.v === 'map'));
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
@@ -2394,7 +2404,7 @@ function wrapHtml() {
 const MAP_START = { center: { lat: 38, lng: 20 }, zoom: 3 };   /* Europe and Egypt, until there are places to show */
 const PLACE_FIELDS = ['id', 'displayName', 'formattedAddress', 'location'];
 const mapState = { map: null, lib: null, failed: '', dark: null, markers: new Map(), draftPin: null, mePin: null,
-  sel: null, draft: null, editing: false, went: false, tab: 'been', sugg: [], token: null, seq: 0, fitted: false };
+  sel: null, draft: null, editing: false, went: false, tab: 'been', tabPicked: false, sugg: [], token: null, seq: 0, fitted: false };
 let mapsLoading = null;
 const placesOn = () => !blocked('places');
 const placeList = () => [...state.places.values()].sort((a, b) =>
@@ -2477,7 +2487,9 @@ function paintMap() {
   if (!placesOn() || !mapState.shell) { renderMap(); return; }
   if (mapState.sel && !state.places.has(mapState.sel)) { mapState.sel = null; mapState.editing = false; mapState.went = false; }
   drawPlaces();
-  if (!typing()) drawCard();
+  /* a half-filled form stays as it is (Been or Want to go, what was typed) while the other one's changes come in */
+  const formOpen = $('.pl-form') && (mapState.draft || mapState.editing);
+  if (!typing() && !formOpen) drawCard();
   drawPins(false);
 }
 
@@ -2515,6 +2527,7 @@ function mapMessage() {
 
 /* our pins: her lime and clementine, stuck in the map on a silver pin (the blue dot for "you are here" stays plain);
    a place we only want to go is the same pair in grey, in colour once tapped */
+const PIN_H = 55;   /* how tall our pin stands, in pixels (style.css: .pin) */
 const PAIR = '<img src="art/lime.webp" alt="" draggable="false"><img src="art/clementine.webp" alt="" draggable="false">';
 function pinEl(cls) {
   const d = document.createElement('div'); d.className = 'pin ' + cls;
@@ -2563,19 +2576,22 @@ function focusPlace(p) {
   mapState.fitted = true;
   mapState.map.panTo({ lat: p.lat, lng: p.lng });
   if ((mapState.map.getZoom() || 0) < 15) mapState.map.setZoom(16);
-  /* the card covers the bottom of the map on a phone: move the pin up into the clear space above it */
-  const card = $('#map-card'), box = $('.map-box');
+  /* the card covers the bottom of the map on a phone: move the pin up into the clear space between the search box and the card */
+  const card = $('#map-card'), box = $('.map-box'), search = $('.map-search');
   if (!card || card.hidden || !box) return;
   const b = box.getBoundingClientRect(), c = card.getBoundingClientRect(), mid = b.left + b.width / 2;
   if (c.left < mid && c.right > mid) {
-    const free = Math.max(0, c.top - b.top);
-    mapState.map.panBy(0, Math.round(b.height / 2 - free / 2));
+    const top = search ? Math.max(b.top, search.getBoundingClientRect().bottom) : b.top;
+    const tip = (top + Math.max(top, c.top)) / 2 + PIN_H / 2;   /* the pin stands above its tip: centre the whole pin in the gap */
+    mapState.map.panBy(0, Math.round(b.top + b.height / 2 - tip));
   }
 }
 
 function drawPlaces() {
   const list = $('#places-list'); if (!list) return;
-  const been = beenList(), want = wantList(), tab = mapState.tab;
+  const been = beenList(), want = wantList();
+  if (!mapState.tabPicked && !been.length && want.length) mapState.tab = 'want';   /* open on the list that has places */
+  const tab = mapState.tab;
   $('#pl-tabs').innerHTML = [['been', 'Been', been.length], ['want', 'Want to go', want.length]].map(([v, t, n]) =>
     `<button type="button" data-pltab="${v}" aria-pressed="${tab === v}" class="${tab === v ? 'on' : ''}">${t} <span class="pl-n">${n}</span></button>`).join('');
   const all = tab === 'want' ? want : been;
@@ -2804,7 +2820,7 @@ function wireMap(el) {
       return;
     }
     const v = e.target.closest('[data-visit]'); if (v) { selectPlace(v.dataset.visit, false); return; }
-    const t = e.target.closest('[data-pltab]'); if (t) { mapState.tab = t.dataset.pltab; drawPlaces(); return; }
+    const t = e.target.closest('[data-pltab]'); if (t) { mapState.tab = t.dataset.pltab; mapState.tabPicked = true; drawPlaces(); return; }
     const k = e.target.closest('[data-plkind]'); if (k) { setKind(k.dataset.plkind); return; }
     const a = e.target.closest('[data-pl]'); if (!a) return;
     const p = mapState.sel && state.places.get(mapState.sel);
@@ -2914,7 +2930,7 @@ function faceOf(uid) {
 const faceImg = f => `<img src="art/${f}.webp" alt="" draggable="false">`;
 const sealHtml = (uid, name) => { const f = faceOf(uid); return `<span class="seal${f ? ' face' : ''}" aria-hidden="true">${f ? faceImg(f) : esc(initial(name))}</span>`; };
 /* each section's pair of them, standing on the perforation */
-const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes', us: 'plain', map: 'plain' };
+const STAGE = { film: 'beret', show: 'shows', book: 'glasses', notes: 'notes', us: 'plain', map: 'travel' };
 function updateSeal() {
   const b = $('#btn-me'), f = state.me && faceOf(state.me.id);
   b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
@@ -3062,6 +3078,9 @@ function showAuth() {
 }
 
 /* ---------- boot ---------- */
+/* iPhones zoom the page with a pinch even when the viewport says not to; their gesture events let us say no.
+   The map still pinches: Google Maps works from the touches, not from these. */
+for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
 function wire() {
   $('#q').addEventListener('input', onSearch);
   /* arrows walk the results, Enter takes the first action of the highlighted one, Escape clears */

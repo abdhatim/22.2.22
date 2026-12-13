@@ -109,7 +109,7 @@ and add what it does to `tests/lib/mock.js` and `tests/db/` so the tests know.
 
 The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
-Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him); run it, then `cut.py` as below, to change them.
+Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` as below, to change them.
 
 To add a new outfit, for example a scarf for Films:
 

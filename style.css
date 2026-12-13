@@ -48,6 +48,8 @@
 [hidden]{display:none !important;}
 .sr-only{position:absolute;width:1px;height:1px;margin:-1px;padding:0;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap;border:0;}
 html,body{margin:0;}
+/* no page zoom anywhere: fingers scroll the page, and the map does its own pinch and double tap */
+html{touch-action:pan-x pan-y;}
 body{background:var(--paper);color:var(--ink);font-family:var(--text);font-size:17px;line-height:1.5;
   font-optical-sizing:auto;-webkit-font-smoothing:antialiased;padding-bottom:env(safe-area-inset-bottom);transition:background .3s,color .3s;}
 button,input,select,textarea{font:inherit;color:inherit;}
@@ -98,6 +100,7 @@ a{color:inherit;text-decoration:none;}
 [data-art="beret"] .couple{--day:url(art/couple-beret.webp);--night:url(art/couple-beret-night.webp);}
 [data-art="shows"] .couple{--day:url(art/couple-shows.webp);--night:url(art/couple-shows-night.webp);}
 [data-art="notes"] .couple{--day:url(art/couple-notes.webp);--night:url(art/couple-notes-night.webp);}
+[data-art="travel"] .couple{--day:url(art/couple-travel.webp);--night:url(art/couple-travel-night.webp);}
 :root[data-mode="evening"] .couple{background-image:var(--night);}
 /* each section's pair stands on the perforation, at its right end */
 .stage{position:relative;margin:0 var(--gutter);}
@@ -1046,7 +1049,7 @@ html.still,html.still body{overflow:hidden;}
 .sugg .pl-t b{font-size:17px;}
 @media (max-width:640px){
   .mapv{padding:10px 0 24px;}
-  .map-box{height:max(360px,calc(100dvh - 196px - env(safe-area-inset-bottom)));border-radius:0;box-shadow:none;border-block:1px solid var(--rule);}
+  .map-box{height:max(360px,calc(100dvh - 254px - env(safe-area-inset-bottom)));border-radius:0;box-shadow:none;border-block:1px solid var(--rule);}
   .map-search{top:8px;left:8px;right:60px;max-width:none;}
   .map-sugg{max-height:calc(100dvh - 300px);}
   .map-me{top:8px;right:8px;}

@@ -39,7 +39,8 @@ Rules the code already follows; keep to them:
 - `npm test` (about 6 min), plus `npm run test:layout` for anything visual. Every page must hold from 320 px wide up,
   in Chromium and WebKit, light and dark. Look at the screenshots in `tests/out/` rather than trusting the numbers alone.
 - New behaviour gets a test in the suite it belongs to (`tests/app/*.js`); a new table also goes into `tests/lib/mock.js`.
-- After changing `app.js`, `style.css` or `config.js`, bump `?v=` on all three in `index.html` so phones load the new files.
+- After changing `app.js`, `style.css` or `config.js`, bump `?v=` on all three in `index.html`. Phones keep a versioned file and
+  never ask for it again (`sw.js`), so without a new `?v=` they never get the change.
 
 ## Supabase
 

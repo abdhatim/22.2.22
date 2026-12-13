@@ -18,7 +18,7 @@ async function image(route) {
     const res = await fetch(url, { signal: AbortSignal.timeout(5000) });
     if (res.ok) {
       const body = Buffer.from(await res.arrayBuffer());
-      fs.mkdirSync(IMG_CACHE, { recursive: true }); fs.writeFileSync(file, body);
+      fs.mkdirSync(IMG_CACHE, { recursive: true }); fs.writeFileSync(file + '.' + process.pid, body); fs.renameSync(file + '.' + process.pid, file);   // whole or not at all: suites run side by side
       return route.fulfill({ contentType: res.headers.get('content-type') || 'image/jpeg', body });
     }
   } catch (e) { /* too slow or offline: the app shows its no-cover look */ }
@@ -66,6 +66,7 @@ function createMock() {
     const req = route.request(), u = new URL(req.url()), method = req.method();
     if (method === 'OPTIONS') return route.fulfill({ status: 204, headers: cors });
     if (m.down) return route.abort('internetdisconnected');
+    if (m.hang) return new Promise(() => {});   // the connection is up, but nothing ever comes back
     if (m.slow) await new Promise(r => setTimeout(r, m.slow));
     const path = u.pathname;
     let body = null; try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch (e) { /* none */ }
@@ -174,7 +175,7 @@ function createMock() {
     const p = await ctx.newPage();
     p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
     p.on('console', msg => { if (msg.type() === 'error' && !/websocket|realtime|ERR_INTERNET_DISCONNECTED|Failed to load resource|ERR_FAILED/i.test(msg.text())) p.errors.push('console: ' + msg.text()); });
-    await p.route('**/config.js*', r => r.fulfill({ contentType: 'application/javascript', body: `window.CONFIG={TMDB_KEY:"${KEY}",SUPABASE_URL:"${URL_}",SUPABASE_ANON_KEY:"anon"${opts.push ? `,PUSH_KEY:"${opts.push}"` : ''}${opts.maps === false ? '' : ',MAPS_KEY:"test-key"'}};` }));
+    await p.route('**/config.js*', r => r.fulfill({ contentType: 'application/javascript', body: `window.CONFIG={TMDB_KEY:"${KEY}",SUPABASE_URL:"${URL_}",SUPABASE_ANON_KEY:"anon"${opts.push ? `,PUSH_KEY:"${opts.push}"` : ''}${opts.maps === false ? '' : ',MAPS_KEY:"test-key"'}${opts.config || ''}};` }));
     await p.route(URL_ + '/**', handle);
     await p.route(IMG_HOSTS, image);
     /* Google Maps: the stand-in, unless a test wants it down (opts.mapsDown) */
