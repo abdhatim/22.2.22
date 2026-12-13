@@ -90,7 +90,7 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       const matrix = () => m.db.movies.push({ tmdb_id: 603, status: 'watched', details: { title: 'The Matrix', year: '1999', poster: null }, added_by: B, created_at: new Date().toISOString(), updated_at: new Date().toISOString() });
       await p.evaluate(() => { window.stayed = true; });
       matrix();
-      ok(await pull(80) && true, 'a pull down at the top holds the page still');
+      ok(!(await pull(80)), 'a pull never holds the page: it scrolls (and bounces) as it always does');
       await wait(900);
       ok(!(await p.textContent('#grid')).includes('The Matrix'), 'a short pull does nothing');
       await pull(260);
@@ -104,11 +104,13 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       ok(/^pull back 0 /.test(gone), 'and the arrow goes away ' + gone);
       // scrolled down, or on the map, a pull is the page's own
       await p.evaluate(() => { document.body.style.minHeight = '3000px'; scrollTo(0, 400); });
-      ok(!(await pull(260)), 'scrolled down: a pull is an ordinary scroll');
+      await pull(260); await wait(100);
+      ok(!(await p.$eval('.pull', e => e.classList.contains('spin'))), 'scrolled down: a pull is an ordinary scroll');
       await p.evaluate(() => { document.body.style.minHeight = ''; scrollTo(0, 0); });
       await p.goto(BASE + '#/map', { waitUntil: 'commit' }); await p.waitForSelector('.map-box'); await wait(600);
       const box = await p.$eval('.map-box', e => { const r = e.getBoundingClientRect(); return [r.left + r.width / 2, r.top + r.height / 2]; });
-      ok(!(await pull(260, box[0], box[1])), 'on the map, a drag moves the map');
+      await pull(260, box[0], box[1]); await wait(100);
+      ok(!(await p.$eval('.pull', e => e.classList.contains('spin'))), 'on the map, a drag moves the map');
       // a new version is out: the pull reloads into it
       await p.goto(BASE + '#/film', { waitUntil: 'commit' }); await p.waitForSelector('#grid .ticket'); await wait(400);
       await p.route(u => /\/(index\.html)?$/.test(new URL(u).pathname), async r => {

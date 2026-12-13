@@ -3097,7 +3097,7 @@ function showAuth() {
 /* iPhones zoom the page with a pinch even when the viewport says not to; their gesture events let us say no.
    The map still pinches: Google Maps works from the touches, not from these. */
 for (const t of ['gesturestart', 'gesturechange']) document.addEventListener(t, e => e.preventDefault(), { passive: false });
-/* pull down from the top of the page to refresh, in the app on the home screen (a browser tab has its own).
+/* scroll up past the top of the page to refresh, in the app on the home screen (a browser tab has its own).
    If a new version is out, the page reloads into it; otherwise the latest from the server comes in without a reload. */
 const installed = () => navigator.standalone === true || (window.matchMedia && matchMedia('(display-mode: standalone)').matches);
 const appVersion = html => ((html || '').match(/app\.js\?v=([\w.-]+)/) || [])[1] || '';
@@ -3116,44 +3116,52 @@ async function pullRefresh() {
   if (fresh) { flushNote(); location.reload(); return new Promise(() => {}); }
 }
 function pullToRefresh() {
-  const PULL = 70, MAX = 110;
-  let y0 = null, x0 = 0, d = 0, busy = false, pulling = false, el = null;
-  const blocked = t => busy || !installed() || window.scrollY > 0 || document.documentElement.classList.contains('still') || !$('#modal').hidden ||
+  /* the page scrolls as it always does: nothing here holds it or moves it. Scrolling up past the top, the arrow shows
+     in the gap above the page (on iPhone the page bounces down; elsewhere it stays and the arrow just comes down).
+     Let go once it has turned red, and it refreshes. */
+  const ARM = 120;   /* finger travel past the top */
+  let top = null, x0 = 0, y0 = 0, far = 0, touching = false, busy = false, el = null;
+  const blocked = t => busy || !installed() || document.documentElement.classList.contains('still') || !$('#modal').hidden ||
     $('.greet, .wrap, .photo-ov, .ask-ov') || typing() || t.closest('.map-box, input, textarea, select, [contenteditable], .results');
   const show = () => {
     if (!el) { el = document.createElement('div'); el.className = 'pull'; el.setAttribute('aria-hidden', 'true'); el.innerHTML = '<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.34-5.66"/><path d="M20 4v4.5h-4.5"/></svg>'; document.body.appendChild(el); }
     return el;
   };
-  const put = () => { const e = show(); e.style.transform = `translate(-50%,${d - 52}px) rotate(${d * 3}deg)`; e.style.opacity = Math.min(1, d / PULL); e.classList.toggle('ready', d >= PULL); };
-  const done = () => { if (!el) return; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
+  /* how far down the page has been pulled: iPhone reports the bounce as a scroll above the top */
+  const bounce = () => Math.max(0, -window.scrollY, document.body.getBoundingClientRect().top);
+  const put = () => {
+    const e = show(), gap = bounce() || far * .45;
+    e.classList.remove('back');
+    e.style.transform = `translate(-50%,${Math.min(gap, 90) / 2 - 20}px) rotate(${far * 2}deg)`;
+    e.style.opacity = Math.min(1, far / ARM);
+    e.classList.toggle('ready', far >= ARM);
+  };
+  const hide = () => { if (!el) return; el.classList.remove('spin', 'ready'); el.classList.add('back'); el.style.transform = 'translate(-50%,-52px)'; el.style.opacity = 0; };
   document.addEventListener('touchstart', e => {
-    y0 = null;
+    touching = false; top = null; far = 0;
     if (e.touches.length !== 1 || blocked(e.target)) return;
-    y0 = e.touches[0].clientY; x0 = e.touches[0].clientX; d = 0; pulling = false;
+    touching = true; x0 = e.touches[0].clientX; y0 = e.touches[0].clientY;
+    if (window.scrollY <= 0) top = y0;
   }, { passive: true });
   document.addEventListener('touchmove', e => {
-    if (y0 == null) return;
-    const dy = e.touches[0].clientY - y0, dx = e.touches[0].clientX - x0;
-    if (!pulling) {
-      if (dy === 0 && Math.abs(dx) <= 2) return;   /* not moved yet */
-      if (dy <= 0 || Math.abs(dx) > dy || window.scrollY > 0) { y0 = null; return; }   /* a scroll up or a sideways swipe: not ours */
-      pulling = true;
-    }
-    if (e.cancelable) e.preventDefault();   /* the page stays put (no bounce) while the arrow comes down */
-    d = Math.min(MAX, Math.max(0, dy - 8) * .5);
-    if (el) el.classList.remove('back');
-    put();
-  }, { passive: false });
+    if (!touching) return;
+    const t = e.touches[0];
+    if (window.scrollY > 0) { if (top != null) { top = null; far = 0; hide(); } return; }   /* scrolled back into the page */
+    if (top == null) top = t.clientY;                    /* reached the top during this swipe: count from here */
+    if (Math.abs(t.clientX - x0) > Math.abs(t.clientY - y0) && Math.abs(t.clientX - x0) > 12) { touching = false; far = 0; hide(); return; }   /* sideways */
+    far = Math.max(0, t.clientY - top);
+    if (far > 6) put(); else if (el && el.style.opacity !== '0') hide();
+  }, { passive: true });
   const end = async () => {
-    if (y0 == null) return;
-    y0 = null;
-    if (d < PULL) { d = 0; done(); return; }
-    busy = true; d = 0;
-    const e = show(); e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,18px)'; e.style.opacity = 1;
-    try { await pullRefresh(); } finally { busy = false; done(); }
+    if (!touching) return;
+    touching = false;
+    if (far < ARM) { far = 0; hide(); return; }
+    far = 0; busy = true;
+    const e = show(); e.classList.remove('ready'); e.classList.add('spin', 'back'); e.style.transform = 'translate(-50%,10px)'; e.style.opacity = 1;
+    try { await pullRefresh(); } finally { busy = false; hide(); }
   };
-  document.addEventListener('touchend', end);
-  document.addEventListener('touchcancel', () => { y0 = null; d = 0; done(); });
+  document.addEventListener('touchend', end, { passive: true });
+  document.addEventListener('touchcancel', () => { touching = false; far = 0; hide(); }, { passive: true });
 }
 function wire() {
   $('#q').addEventListener('input', onSearch);
