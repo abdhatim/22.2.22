@@ -44,7 +44,7 @@ export function message(ev: any, nameOf: (user: string) => string, titleOf: (kin
     if (op !== 'INSERT') return null;
     actor = r.added_by;
     if (!actor || !r.id) return null;
-    return { actor, to: null, body: `${nameOf(actor)} added a place: ${cut(r.name, 60)}`, url: `./#/map/${encodeURIComponent(r.id)}`, tag: `place:${r.id}` };
+    return { actor, to: null, body: r.want ? `${nameOf(actor)} wants to go to: ${cut(r.name, 60)}` : `${nameOf(actor)} added a place: ${cut(r.name, 60)}`, url: `./#/map/${encodeURIComponent(r.id)}`, tag: `place:${r.id}` };
   } else return null;
   if (!actor || (to && to === actor)) return null;
   /* adds share one spot on the lock screen, so a burst of them never piles up */

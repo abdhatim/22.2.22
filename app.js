@@ -654,7 +654,7 @@ function pageTitle(r) {
   if (r.v === 'item') { const it = state.items[r.kind].get(r.id); return it ? `${it.details.title} · ${brand}` : brand; }
   if (r.v === 'notes') return `Notebook · ${brand}`;
   if (r.v === 'note') { const n = state.notes.get(r.id); return `${(n && n.title.trim()) || 'Untitled'} · ${brand}`; }
-  if (r.v === 'us') return `Us · ${brand}`;
+  if (r.v === 'us') return `Elkanaba · ${brand}`;
   if (r.v === 'map') return `Map · ${brand}`;
   return `Profile · ${brand}`;
 }
@@ -1933,7 +1933,7 @@ function renderUs() {
   const pool = spinPool();
   if (spin.pick && !pool.some(it => it.id === spin.pick)) spin.pick = null;
   el.innerHTML = `<div class="us">
-    <div class="programme"><h1 class="shelf-h">Us</h1></div>
+    <div class="programme"><h1 class="shelf-h">Elkanaba</h1></div>
     <section class="spin">
       <div class="section-h label"><span>Pick something for us</span></div>
       <div class="spin-tools">
@@ -2245,7 +2245,7 @@ function viewPhoto(img) {
   document.body.appendChild(ov); holdStill(true);
   $('.x', ov).focus({ preventScroll: true });
 }
-/* every stub we kept, newest night first, on Us */
+/* every stub we kept, newest night first, on Elkanaba */
 function stubsHtml() {
   if (!memOn()) return '';
   const list = [...state.mems.values()].map(m => ({ m, it: state.items[m.kind] && state.items[m.kind].get(String(m.item_id)) })).filter(x => x.it)
@@ -2388,19 +2388,21 @@ function wrapHtml() {
   </section>`;
 }
 
-/* ---------- map: places we've been, a pin with the date and a note ---------- */
+/* ---------- map: places we've been (a pin with the date and a note) and places we want to go ---------- */
 /* Google Maps loads only when the Map tab is first opened (or quietly once the app is idle), so nothing else gets slower.
-   One row per visit; visits to the same Google place share its pin. */
+   One row per visit; visits to the same Google place share its pin. A want-to-go row (want = true) has no date until we go. */
 const MAP_START = { center: { lat: 38, lng: 20 }, zoom: 3 };   /* Europe and Egypt, until there are places to show */
 const PLACE_FIELDS = ['id', 'displayName', 'formattedAddress', 'location'];
 const mapState = { map: null, lib: null, failed: '', dark: null, markers: new Map(), draftPin: null, mePin: null,
-  sel: null, draft: null, editing: false, sugg: [], token: null, seq: 0, fitted: false };
+  sel: null, draft: null, editing: false, went: false, tab: 'been', sugg: [], token: null, seq: 0, fitted: false };
 let mapsLoading = null;
 const placesOn = () => !blocked('places');
 const placeList = () => [...state.places.values()].sort((a, b) =>
-  String(b.visited_on).localeCompare(String(a.visited_on)) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+  String(b.visited_on || '').localeCompare(String(a.visited_on || '')) || String(b.created_at || '').localeCompare(String(a.created_at || '')));
+const beenList = () => placeList().filter(p => !p.want);
+const wantList = () => placeList().filter(p => p.want);
 /* every visit to the same place: by Google's id, or by the exact spot for a place without one */
-const visitsOf = p => placeList().filter(x => p.place_id ? x.place_id === p.place_id : (!x.place_id && x.lat === p.lat && x.lng === p.lng));
+const visitsOf = p => beenList().filter(x => p.place_id ? x.place_id === p.place_id : (!x.place_id && x.lat === p.lat && x.lng === p.lng));
 const pinKey = p => p.place_id || `${p.lat},${p.lng}`;
 const gmapsUrl = p => `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${p.lat},${p.lng}`)}${p.place_id ? `&query_place_id=${encodeURIComponent(p.place_id)}` : ''}`;
 
@@ -2446,7 +2448,7 @@ function renderMap() {
         <div class="map-search">
           <label class="search map-q" for="map-q">
             <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/></svg>
-            <input id="map-q" type="search" placeholder="Search for a place" aria-label="Search for a place" autocomplete="off" enterkeyhint="search"
+            <input id="map-q" type="search" placeholder="hane7tal eh?" aria-label="Search for a place" autocomplete="off" enterkeyhint="search"
               role="combobox" aria-expanded="false" aria-controls="map-sugg" aria-autocomplete="list">
           </label>
           <div class="results map-sugg" id="map-sugg" role="listbox" aria-label="Places" hidden></div>
@@ -2457,15 +2459,15 @@ function renderMap() {
         <div class="map-msg" id="map-msg" hidden></div>
         <div class="map-card" id="map-card" hidden></div>
       </div>
-      <section class="places" aria-labelledby="places-h">
-        <div class="section-h label"><span id="places-h">Places</span><span id="places-n"></span></div>
+      <section class="places" aria-label="Places">
+        <div class="seg label pl-tabs" id="pl-tabs" role="group" aria-label="Show"></div>
         <div id="places-list"></div>
       </section>
     </div>`;
     wireMap(el);
   }
   const r = state.route;
-  if (r && r.id && state.places.has(r.id)) { mapState.sel = r.id; mapState.draft = null; mapState.editing = false; }
+  if (r && r.id && state.places.has(r.id)) { mapState.sel = r.id; mapState.draft = null; mapState.editing = false; mapState.went = false; mapState.tab = state.places.get(r.id).want ? 'want' : 'been'; }
   drawPlaces();
   drawCard();
   startMap();
@@ -2473,7 +2475,7 @@ function renderMap() {
 /* fresh data: pins, list and card catch up without rebuilding the map */
 function paintMap() {
   if (!placesOn() || !mapState.shell) { renderMap(); return; }
-  if (mapState.sel && !state.places.has(mapState.sel)) { mapState.sel = null; mapState.editing = false; }
+  if (mapState.sel && !state.places.has(mapState.sel)) { mapState.sel = null; mapState.editing = false; mapState.went = false; }
   drawPlaces();
   if (!typing()) drawCard();
   drawPins(false);
@@ -2511,7 +2513,8 @@ function mapMessage() {
   $('.map-box').classList.toggle('dead', !!text);
 }
 
-/* our pins: her lime and clementine, stuck in the map on a silver pin (the blue dot for "you are here" stays plain) */
+/* our pins: her lime and clementine, stuck in the map on a silver pin (the blue dot for "you are here" stays plain);
+   a place we only want to go is the same pair in grey, in colour once tapped */
 const PAIR = '<img src="art/lime.webp" alt="" draggable="false"><img src="art/clementine.webp" alt="" draggable="false">';
 function pinEl(cls) {
   const d = document.createElement('div'); d.className = 'pin ' + cls;
@@ -2522,17 +2525,18 @@ function drawPins(fit) {
   if (!mapState.map) return;
   const { marker } = mapState.lib;
   const groups = new Map();
-  for (const p of placeList()) if (!groups.has(pinKey(p))) groups.set(pinKey(p), p);   /* newest visit stands for the place */
+  for (const p of [...beenList(), ...wantList()]) if (!groups.has(pinKey(p))) groups.set(pinKey(p), p);   /* newest visit stands for the place */
   for (const [k, m] of mapState.markers) if (!groups.has(k)) { m.map = null; mapState.markers.delete(k); }
   const selKey = mapState.sel && state.places.has(mapState.sel) ? pinKey(state.places.get(mapState.sel)) : null;
   for (const [k, p] of groups) {
     let m = mapState.markers.get(k);
     if (!m) {
       m = new marker.AdvancedMarkerElement({ map: mapState.map, position: { lat: p.lat, lng: p.lng }, title: p.name, content: pinEl('saved'), gmpClickable: true });
-      m.addEventListener('gmp-click', () => { const top = placeList().find(x => pinKey(x) === k); if (top) selectPlace(top.id, false); });
+      m.addEventListener('gmp-click', () => { const top = [...beenList(), ...wantList()].find(x => pinKey(x) === k); if (top) selectPlace(top.id, false); });
       mapState.markers.set(k, m);
     } else { m.position = { lat: p.lat, lng: p.lng }; m.title = p.name; }
     m.content.classList.toggle('on', k === selKey);
+    m.content.classList.toggle('want', !!p.want);
     m.zIndex = k === selKey ? 10 : null;
   }
   const d = mapState.draft;
@@ -2570,19 +2574,22 @@ function focusPlace(p) {
 }
 
 function drawPlaces() {
-  const all = placeList(), list = $('#places-list'); if (!list) return;
-  $('#places-n').textContent = all.length ? plural(all.length, 'visit', 'visits') : '';
+  const list = $('#places-list'); if (!list) return;
+  const been = beenList(), want = wantList(), tab = mapState.tab;
+  $('#pl-tabs').innerHTML = [['been', 'Been', been.length], ['want', 'Want to go', want.length]].map(([v, t, n]) =>
+    `<button type="button" data-pltab="${v}" aria-pressed="${tab === v}" class="${tab === v ? 'on' : ''}">${t} <span class="pl-n">${n}</span></button>`).join('');
+  const all = tab === 'want' ? want : been;
   if (!all.length) { list.innerHTML = '<div class="empty"><strong>No places yet</strong>Search for a place, or tap one on the map.</div>'; return; }
   let year = null;
-  const yearsShown = new Set(all.map(p => String(p.visited_on).slice(0, 4))).size > 1;
+  const yearsShown = tab === 'been' && new Set(all.map(p => String(p.visited_on).slice(0, 4))).size > 1;
   list.innerHTML = all.map(p => {
-    const y = String(p.visited_on).slice(0, 4);
+    const y = String(p.visited_on || '').slice(0, 4);
     const head = yearsShown && y !== year ? `<h3 class="label places-y">${esc(y)}</h3>` : '';
     year = y;
     return `${head}<button type="button" class="pl-row${p.id === mapState.sel ? ' on' : ''}" data-place="${esc(p.id)}">
-      <span class="pl-pair" aria-hidden="true">${PAIR}</span>
+      <span class="pl-pair${p.want ? ' want' : ''}" aria-hidden="true">${PAIR}</span>
       <span class="pl-t"><b>${bdi(p.name)}</b>${p.note ? `<small dir="auto">${esc(p.note)}</small>` : p.address ? `<small>${bdi(p.address)}</small>` : ''}</span>
-      <span class="label pl-d">${esc(fmtShort(p.visited_on))}</span></button>`;
+      ${p.want ? '' : `<span class="label pl-d">${esc(fmtShort(p.visited_on))}</span>`}</button>`;
   }).join('');
 }
 
@@ -2597,7 +2604,7 @@ function drawCard() {
     <button type="button" class="x" data-pl="close" aria-label="Close">✕</button>
     <h2 id="pl-h">${bdi(p.name)}</h2>
     ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
-    <p class="label pl-when">${esc(fmtLong(p.visited_on))}</p>
+    <p class="label pl-when">${p.want ? 'Want to go' : esc(fmtLong(p.visited_on))}</p>
     ${p.note ? `<p class="pl-note" dir="auto">${esc(p.note)}</p>` : ''}
     ${others.length ? `<p class="pl-more label">Also here: ${others.map(x => `<button type="button" class="text-btn label" data-visit="${esc(x.id)}">${esc(fmtShort(x.visited_on))}</button>`).join(' ')}</p>` : ''}
     <footer class="pl-foot label">
@@ -2605,40 +2612,51 @@ function drawCard() {
       <a class="text-btn label" href="${esc(gmapsUrl(p))}" target="_blank" rel="noopener">Open in Google Maps</a>
     </footer>
     <div class="pl-acts">
-      <button type="button" class="text-btn label" data-pl="again">Another visit</button>
+      ${p.want ? '<button type="button" class="text-btn label" data-pl="went">We went</button>' : '<button type="button" class="text-btn label" data-pl="again">Another visit</button>'}
       <button type="button" class="text-btn label" data-pl="edit">Edit</button>
       <button type="button" class="text-btn label danger" data-pl="del">Delete</button>
     </div>
   </article>`;
 }
 function placeForm(card, p) {
-  const isNew = !mapState.editing;
-  card.innerHTML = `<form class="pl-card pl-form" novalidate aria-labelledby="pl-h">
+  const isNew = !mapState.editing, want = !!p.want && !mapState.went;
+  card.innerHTML = `<form class="pl-card pl-form" novalidate aria-labelledby="pl-h" data-want="${want}">
     <button type="button" class="x" data-pl="cancel" aria-label="Cancel">✕</button>
     <h2 id="pl-h" class="sr-only">${isNew ? 'Add this place' : 'Edit this place'}</h2>
+    <div class="seg label pl-kind" role="group" aria-label="Been or want to go">${[['been', 'Been'], ['want', 'Want to go']].map(([v, t]) =>
+      `<button type="button" data-plkind="${v}" aria-pressed="${(v === 'want') === want}" class="${(v === 'want') === want ? 'on' : ''}">${t}</button>`).join('')}</div>
     <label class="field"><span class="label">Name</span><input id="pl-name" type="text" maxlength="200" required value="${esc(p.name || '')}" dir="auto" autocomplete="off"></label>
     ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
-    <label class="field"><span class="label">Date</span><input id="pl-date" type="date" required max="${today()}" value="${esc(p.visited_on || today())}"></label>
-    <label class="field"><span class="label">Note</span><textarea id="pl-note" rows="3" maxlength="4000" dir="auto" placeholder="What we did there">${esc(p.note || '')}</textarea></label>
+    <label class="field pl-date-f"${want ? ' hidden' : ''}><span class="label">Date</span><input id="pl-date" type="date" required max="${today()}" value="${esc(p.visited_on || today())}"></label>
+    <label class="field"><span class="label">Note</span><textarea id="pl-note" rows="3" maxlength="4000" dir="auto" placeholder="${want ? '' : 'What we did there'}">${esc(p.note || '')}</textarea></label>
     <div class="pl-acts"><button type="button" class="text-btn label" data-pl="cancel">Cancel</button><button class="primary" id="pl-save">Save</button></div>
   </form>`;
   const form = $('form', card);
   form.onsubmit = e => { e.preventDefault(); savePlace(p, isNew); };
 }
+/* Been / Want to go in the form: flips the date on or off without losing what was typed */
+function setKind(kind) {
+  const form = $('.pl-form'); if (!form) return;
+  form.dataset.want = String(kind === 'want');
+  $$('[data-plkind]', form).forEach(b => { const on = b.dataset.plkind === kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
+  $('.pl-date-f', form).hidden = kind === 'want';
+  $('#pl-note').placeholder = kind === 'want' ? '' : 'What we did there';
+}
 
 async function savePlace(p, isNew) {
-  const name = $('#pl-name').value.trim(), date = $('#pl-date').value, note = $('#pl-note').value.trim();
+  const name = $('#pl-name').value.trim(), want = $('.pl-form').dataset.want === 'true', note = $('#pl-note').value.trim();
+  const date = want ? null : $('#pl-date').value;
   if (!name) { toast('Give the place a name'); $('#pl-name').focus(); return; }
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Pick the date you went'); $('#pl-date').focus(); return; }
+  if (!want && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Pick the date you went'); $('#pl-date').focus(); return; }
   const btn = $('#pl-save'); btn.disabled = true;
   const row = isNew
-    ? { id: uuid(), place_id: p.place_id || null, name, address: p.address || null, lat: p.lat, lng: p.lng, visited_on: date, note: note || null,
+    ? { id: uuid(), place_id: p.place_id || null, name, address: p.address || null, lat: p.lat, lng: p.lng, want, visited_on: date, note: note || null,
         added_by: isCloud() ? state.me.id : null, created_at: nowISO(), updated_at: nowISO() }
-    : { ...p, name, visited_on: date, note: note || null, updated_at: nowISO() };
+    : { ...p, name, want, visited_on: date, note: note || null, updated_at: nowISO() };
   try {
     await state.store.upsert('places', row, ['id']);
     state.places.set(row.id, row);
-    mapState.draft = null; mapState.editing = false; mapState.sel = row.id;
+    mapState.draft = null; mapState.editing = false; mapState.went = false; mapState.sel = row.id; mapState.tab = want ? 'want' : 'been';
     if (document.activeElement) document.activeElement.blur();
     paintMap(); drawCard(); toast('Saved');
   } catch (err) { btn.disabled = false; toast('Could not save: ' + why(err)); }
@@ -2657,21 +2675,21 @@ function deletePlace(p) {
 
 function selectPlace(id, pan = true) {
   const p = state.places.get(id); if (!p) return;
-  mapState.sel = id; mapState.draft = null; mapState.editing = false;
+  mapState.sel = id; mapState.draft = null; mapState.editing = false; mapState.went = false; mapState.tab = p.want ? 'want' : 'been';
   closeSugg();
   drawPlaces(); drawCard(); drawPins(false);
   if (pan) focusPlace(p);
 }
 function closeCard() {
-  mapState.sel = null; mapState.draft = null; mapState.editing = false;
+  mapState.sel = null; mapState.draft = null; mapState.editing = false; mapState.went = false;
   drawPlaces(); drawCard(); drawPins(false);
 }
 /* a place from Google, about to be added (or the visits we already have there) */
 function offerPlace(gp) {
   const have = gp.place_id && placeList().find(x => x.place_id === gp.place_id);
   if (have) { selectPlace(have.id); return; }
-  mapState.sel = null; mapState.editing = false;
-  mapState.draft = { ...gp, visited_on: today(), note: '' };
+  mapState.sel = null; mapState.editing = false; mapState.went = false;
+  mapState.draft = { ...gp, want: mapState.tab === 'want', visited_on: today(), note: '' };   /* from the Want to go list: saved as want to go */
   drawPlaces(); drawCard(); drawPins(false); focusPlace(gp);
 }
 async function fetchPlace(place) {
@@ -2772,7 +2790,7 @@ function wireMap(el) {
     if (e.key !== 'Escape' || !state.route || state.route.v !== 'map' || e.target.matches('#map-q') || $('.ask-ov') || !$('#modal').hidden) return;
     const card = $('#map-card'); if (!card || card.hidden) return;
     e.preventDefault();
-    if (mapState.editing) { mapState.editing = false; drawCard(); } else closeCard();
+    if (mapState.editing) { mapState.editing = false; mapState.went = false; drawCard(); } else closeCard();
   });
   $('#map-me', el).onclick = locateMe;
   el.addEventListener('click', e => {
@@ -2786,13 +2804,16 @@ function wireMap(el) {
       return;
     }
     const v = e.target.closest('[data-visit]'); if (v) { selectPlace(v.dataset.visit, false); return; }
+    const t = e.target.closest('[data-pltab]'); if (t) { mapState.tab = t.dataset.pltab; drawPlaces(); return; }
+    const k = e.target.closest('[data-plkind]'); if (k) { setKind(k.dataset.plkind); return; }
     const a = e.target.closest('[data-pl]'); if (!a) return;
     const p = mapState.sel && state.places.get(mapState.sel);
     if (a.dataset.pl === 'close' || a.dataset.pl === 'cancel') {
-      if (mapState.editing) { mapState.editing = false; drawCard(); } else closeCard();
+      if (mapState.editing) { mapState.editing = false; mapState.went = false; drawCard(); } else closeCard();
     } else if (a.dataset.pl === 'edit' && p) { mapState.editing = true; drawCard(); $('#pl-note').focus(); }
+    else if (a.dataset.pl === 'went' && p) { mapState.editing = true; mapState.went = true; drawCard(); $('#pl-date').focus(); }
     else if (a.dataset.pl === 'again' && p) {
-      mapState.draft = { place_id: p.place_id, name: p.name, address: p.address, lat: p.lat, lng: p.lng, visited_on: today(), note: '' };
+      mapState.draft = { place_id: p.place_id, name: p.name, address: p.address, lat: p.lat, lng: p.lng, want: false, visited_on: today(), note: '' };
       mapState.sel = null; drawPlaces(); drawCard(); drawPins(false); $('#pl-date').focus();
     } else if (a.dataset.pl === 'del' && p) deletePlace(p);
   });

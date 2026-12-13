@@ -44,7 +44,7 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       ok(await pa.$$eval('.pin.saved', x => x.length) === 1 && await pa.$('.pin.new') === null, 'the pin is on the map');
       ok((await pa.textContent('#map-card')).includes('22 February 2026') && (await pa.textContent('#map-card')).includes('Two teas'), 'the card shows the date and note');
       ok(await pa.$eval('.pl-card a', e => e.href.includes('query_place_id=gp-riche') && e.target === '_blank'), 'Open in Google Maps goes to the same place');
-      ok((await pa.textContent('#places-list')).includes('Café Riche') && (await pa.textContent('#places-n')).includes('1 visit'), 'the list below has it');
+      ok((await pa.textContent('#places-list')).includes('Café Riche') && (await pa.textContent('[data-pltab="been"]')).trim() === 'Been 1', 'the list below has it');
       await pa.screenshot({ path: shots + ename + '-saved.png' });
 
       // ---- she sees it
@@ -91,6 +91,52 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       ok(m.db.places.length === 1, 'without Undo it is deleted on the server');
       ok(!pa.errors.length && !pb.errors.length, 'no page errors ' + pa.errors.concat(pb.errors).join(' | '));
       await pa.ctx.close(); await pb.ctx.close();
+    }
+
+    // ---- want to go: saved without a date, grey pin, its own list, then "We went" moves it to Been
+    {
+      const m = world(); m.seedPlaces();
+      m.db.places.push({ id: 'pl-w', place_id: 'gp-fish', name: 'Fish Garden', address: 'Zamalek, Cairo, Egypt', lat: 30.0606, lng: 31.2203, want: true, visited_on: null, note: 'The garden with the fish grotto', added_by: B, created_at: '2026-12-01T10:00:00Z', updated_at: '2026-12-01T10:00:00Z' });
+      const p = await open(m, A, '#/map');
+      const tabs = () => p.$$eval('#pl-tabs button', x => x.map(e => e.textContent.trim()).join(' '));
+      ok(await p.$eval('#map-q', e => e.placeholder === 'hane7tal eh?' && e.getAttribute('aria-label') === 'Search for a place'), 'the search says hane7tal eh?');
+      ok(await tabs() === 'Been 3 Want to go 1', 'two lists, with counts: ' + await tabs());
+      ok(await p.$$eval('.pin.saved', x => x.length) === 3 && await p.$$eval('.pin.want', x => x.length) === 1, 'its pin is there, in grey');
+      ok(!(await p.textContent('#places-list')).includes('Fish Garden'), 'the Been list leaves it out');
+      await p.evaluate(() => { const m = window.__maps.maps.at(-1); m.setCenter({ lat: 30.055, lng: 31.231 }); m.setZoom(13); }); await wait(200);
+      await p.screenshot({ path: shots + ename + '-want-pins.png' });
+      await p.click('[data-pltab="want"]'); await wait(200);
+      ok(await p.$$eval('[data-place]', x => x.length) === 1 && await p.$('[data-place="pl-w"] .pl-d') === null && await p.$('[data-place="pl-w"] .pl-pair.want') !== null, 'Want to go lists it, with no date');
+      await p.click('[data-place="pl-w"]'); await wait(400);
+      const card = await p.textContent('#map-card');
+      ok(card.includes('Want to go') && card.includes('fish grotto') && await p.$('[data-pl="went"]') && !(await p.$('[data-pl="again"]')), 'its card says Want to go, with We went instead of Another visit');
+      ok(await p.$('.pin.want.on') !== null, 'its pin is picked out');
+      await p.screenshot({ path: shots + ename + '-want-card.png' });
+
+      // a new place from the Want to go list is a want to go; the date stays out of the way
+      await tapPlace(p, 'gp-arabic'); await wait(500);
+      ok(await p.$eval('[data-plkind="want"]', e => e.getAttribute('aria-pressed') === 'true') && await p.$eval('.pl-date-f', e => e.hidden), 'from Want to go, a new place starts as Want to go, with no date');
+      await p.fill('#pl-note', 'Mint tea at night');
+      await p.click('[data-plkind="been"]'); await wait(100);
+      ok(await p.$eval('.pl-date-f', e => !e.hidden) && await p.inputValue('#pl-note') === 'Mint tea at night', 'Been brings the date back, and keeps the note');
+      await p.click('[data-plkind="want"]'); await wait(100);
+      await p.screenshot({ path: shots + ename + '-want-form.png' });
+      await p.click('#pl-save'); await wait(600);
+      const nw = m.db.places.find(x => x.place_id === 'gp-arabic');
+      ok(nw && nw.want === true && nw.visited_on === null && nw.note === 'Mint tea at night', 'saved as want to go, with no date', JSON.stringify(nw));
+      ok(await tabs() === 'Been 3 Want to go 2' && await p.$$eval('.pin.want', x => x.length) === 2, 'it joins the list and the map: ' + await tabs());
+
+      // we went
+      await p.click('[data-place="pl-w"]'); await wait(300);
+      await p.click('[data-pl="went"]'); await wait(200);
+      ok(await p.$eval('[data-plkind="been"]', e => e.getAttribute('aria-pressed') === 'true') && await p.evaluate(() => document.activeElement.id === 'pl-date'), 'We went asks for the date');
+      await p.fill('#pl-date', '2026-12-05'); await p.click('#pl-save'); await wait(600);
+      const went = m.db.places.find(x => x.id === 'pl-w');
+      ok(went.want === false && went.visited_on === '2026-12-05' && m.db.places.length === 5, 'the same row moves to Been, with the date');
+      ok(await tabs() === 'Been 4 Want to go 1' && await p.$eval('[data-pltab="been"]', e => e.classList.contains('on')), 'and the Been list opens: ' + await tabs());
+      ok((await p.textContent('#map-card')).includes('5 December 2026') && await p.$$eval('.pin.want', x => x.length) === 1, 'the card shows the date and the pin is in colour');
+      ok(!p.errors.length, 'want to go: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
     }
 
     // ---- seeded places: fit, a link to one, years, keyboard, dark, small phones

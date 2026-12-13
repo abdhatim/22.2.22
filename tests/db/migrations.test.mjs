@@ -26,7 +26,7 @@ const run = async (file, fix = s => s) => {
 };
 // every migration, in order, on an empty database; then again for the ones written to be safe to repeat
 for (const f of M) await run(f, f.includes('push_notifications') ? noNet : undefined);
-for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
+for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down|want_to_go/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
 // push_config is set once outside migrations, as in README.md
 await db.exec(`insert into push_config (id, url, secret) values (1, 'https://x.supabase.co/functions/v1/notify', 's3cret')`);
 const calls = async () => (await db.query('select body, headers, url from net.calls order by id')).rows;
@@ -91,6 +91,14 @@ refused = false; try { await db.exec(`insert into places (name, lat, lng) values
 ok(refused, 'a place with no name is refused');
 const pr = (await db.query(`select relrowsecurity r, (select count(*) from pg_policies where tablename = 'places') n from pg_class where relname = 'places'`)).rows[0];
 ok(pr && pr.r && Number(pr.n) === 4, 'places has row security on, with read, add, edit and delete for members', pr);
+// want to go: no date needed; a place we've been still needs one
+await as(B); await fresh();
+try { await db.exec(`insert into places (name, lat, lng, want, visited_on) values ('El Fishawy', 30.0477, 31.2622, true, null)`); ok(true, 'a place we want to go needs no date'); } catch (e) { ok(false, 'a place we want to go needs no date', e.message); }
+c = await fresh(); ok(c.length === 1 && c[0].body.record.want === true, 'it notifies, saying it is a want to go', c);
+refused = false; try { await db.exec(`insert into places (name, lat, lng, visited_on) values ('Somewhere', 30, 31, null)`); } catch (e) { refused = true; }
+ok(refused, 'a place we have been still needs a date');
+const old = (await db.query(`select count(*) n from places where want`)).rows[0];
+ok(Number(old.n) === 1, 'places from before are all places we have been', old);
 // lock down: no new accounts, and the trigger-only functions are off the API
 await db.exec(`reset role`);
 refused = false; try { await db.exec(`insert into auth.users (id, email) values (gen_random_uuid(), 'third@example.com')`); } catch (e) { refused = /New accounts are closed/.test(e.message); }

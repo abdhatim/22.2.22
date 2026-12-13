@@ -49,6 +49,8 @@ ok(spoils(null, { season: 3, episode: 1 }, null) === false, 'no show row: fine')
 ok(posOf({ season: 2, episode: 7 }) === 2007 && posOf(null) === -1, 'posOf counts like the app');
 m = message({ table: 'places', op: 'INSERT', record: { id: 'p1', added_by: B, name: 'Café Riche', lat: 30.05, lng: 31.24 } }, nameOf, titleOf);
 ok(m && m.body === 'Noor added a place: Café Riche' && m.actor === B && !m.to && m.url === './#/map/p1' && m.tag === 'place:p1', 'a new place', m);
+m = message({ table: 'places', op: 'INSERT', record: { id: 'p2', added_by: B, name: 'El Fishawy', want: true, visited_on: null } }, nameOf, titleOf);
+ok(m && m.body === 'Noor wants to go to: El Fishawy' && m.url === './#/map/p2', 'a place we want to go', m);
 ok(message({ table: 'places', op: 'UPDATE', record: { id: 'p1', added_by: B, name: 'Café Riche' } }, nameOf, titleOf) === null, 'editing a place: nothing');
 console.log(fails ? fails + ' failed' : 'all passed');
 process.exit(fails ? 1 : 0);

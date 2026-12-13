@@ -18,7 +18,7 @@ const t = d => new Date(Date.UTC(2026, 11, d, 18)).toISOString();
     const pa = await m.page(b, A, { viewport: { width: 390, height: 844 } });
     pa.on('pageerror', e => errs.push(e.message));
     await pa.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(800);
-    ok(await pa.$$eval('.sections a', as => as.length === 6 && as[4].dataset.sec === 'map' && as[5].dataset.sec === 'us' && as[5].textContent.trim() === 'Us'), 'six tabs: Map, then Us last');
+    ok(await pa.$$eval('.sections a', as => as.length === 6 && as[4].dataset.sec === 'map' && as[5].dataset.sec === 'us' && as[5].textContent.trim() === 'Elkanaba'), 'six tabs: Map, then Elkanaba last');
     ok(await pa.$('.ticket.fresh') === null && await pa.$('.sections a.fresh') === null, 'first open: nothing counts as new');
 
     // she does things while he is away
@@ -68,7 +68,7 @@ const t = d => new Date(Date.UTC(2026, 11, d, 18)).toISOString();
     ok(await pa.$eval('.searchbox', e => e.hidden), 'no search on Us');
     ok(await pa.$eval('.sections a[data-sec="us"]', e => e.classList.contains('on')), 'Us tab is on');
     ok(await pa.$eval('#stage', e => !e.classList.contains('off') && e.dataset.art === 'plain'), 'the two of us stand on Us');
-    ok((await pa.title()).startsWith('Us'), 'page title');
+    ok((await pa.title()).startsWith('Elkanaba'), 'page title');
     ok(await pa.$eval('.spin-n', e => e.textContent.trim() === '2 on the watchlist'), 'two films to spin');
     await pa.screenshot({ path: shots + ename + '-us.png' });
     await pa.click('#spin-go'); await wait(250);
