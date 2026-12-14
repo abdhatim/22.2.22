@@ -2,6 +2,7 @@
 // a slow greeting is still shown, signing out stops notifications, another account's old phone address, overlays share one lock.
 const { chromium, webkit } = require('playwright'); const { world, A, B } = require('../lib/world'); const { BASE, FIXTURES, ROOT, TMDB_KEY, shots: shotsDir } = require('../lib/paths');
 const wait = ms => new Promise(r => setTimeout(r, ms));
+const shots = shotsDir('fixes');
 const KEY = 'BEl62iUYgUivxIkv69yViEuiBIa-Ib9-SkvMeAtA3LFgDzkrxZJjSgSnfckjBJuBkr3qBUYIHBQFLXYp5Nksh8U';
 const t = (d, h = 18) => new Date(Date.UTC(2026, 11, d, h)).toISOString();
 /* a push service whose first address is one the other account left on this phone */
@@ -38,6 +39,8 @@ const FAKE = `(() => {
       // closing the app mid-Undo still deletes (the outbox keeps it)
       m.db.review_replies.push({ id: 'mine1', kind: 'film', item_id: '666277', review_user: B, user_id: A, user_name: 'Sakr', body: 'Mine', created_at: t(6) });
       await p.reload({ waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
+      ok(await p.$('.review.sealed [data-unreply]') === null && await p.$('[data-unreply="mine1"]') === null, 'with my review gone, hers lies face down again, replies and all');
+      await p.click('[data-peek]'); await wait(300);
       await p.click('[data-unreply="mine1"]'); await wait(300);
       await p.evaluate(() => window.dispatchEvent(new Event('pagehide'))); await wait(1200);
       ok(!m.db.review_replies.some(x => x.id === 'mine1'), 'leaving the app mid-Undo sends the delete');
@@ -51,6 +54,8 @@ const FAKE = `(() => {
       m.db.show_progress.push({ user_id: B, tmdb_id: 1396, season: 2, episode: 7, updated_at: t(8) });
       m.db.show_reviews.push({ tmdb_id: 1396, user_id: B, user_name: 'Lina', stars: 5, review: 'The desert episode', season: 2, episode: 7, updated_at: t(8) });
       m.db.review_replies.push({ id: 's1', kind: 'show', item_id: '1396', review_user: B, user_id: B, user_name: 'Lina', body: 'the twins!!', created_at: t(8, 19) });
+      /* I have rated it too, so hers is not face down (blind ratings) */
+      m.db.show_reviews.push({ tmdb_id: 1396, user_id: A, user_name: 'Sakr', stars: 4, review: null, updated_at: t(7) });
       const p = await m.page(b, A); await p.goto(BASE + '#/show/1396', { waitUntil: 'networkidle' }); await wait(1000); await skipGreet(p);
       const her = `.review[data-ru="${B}"]`;
       ok(!(await p.$eval(her, e => e.textContent.includes('twins'))), 'spoiler: her reply is hidden with the review');
@@ -79,7 +84,7 @@ const FAKE = `(() => {
       await p.reload({ waitUntil: 'networkidle' }); await wait(1000);
       ok(await p.$(`a.ticket[href*="${br.book_id}"] .fresh-dot`) !== null, 'book: her new words are');
       await p.goto(BASE + '#/book/' + br.book_id, { waitUntil: 'networkidle' }); await wait(900);
-      ok(await p.$eval(`.review[data-ru="${B}"]`, e => !!e.querySelector('.new-tag')), 'book: and get the New tag');
+      ok(await p.$eval(`.review[data-ru="${B}"]`, e => !!e.querySelector('.new-tag') && e.classList.contains('sealed')), 'book: and get the New tag, even face down');
       await p.goto(BASE + '#/books', { waitUntil: 'networkidle' }); await wait(600);
       br.page = 120; br.updated_at = new Date(Date.now() + 1000).toISOString();
       await p.reload({ waitUntil: 'networkidle' }); await wait(1000);
@@ -179,6 +184,41 @@ const FAKE = `(() => {
       await d.focus('#q'); await wait(150);
       ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
       await d.ctx.close();
+    }
+    // the drawings come alive: a tap, a hold, and calm for reduced motion
+    {
+      const m = world();
+      const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
+      const url = d.url();
+      await d.click('#stage .couple'); await wait(250);
+      ok(await d.$eval('#stage .couple', e => e.classList.contains('alive') && /a-(hop|sway|squish)/.test(e.className)), 'a tap on the drawing makes them move');
+      ok(await d.$$eval('.hearts i', l => l.length) === 3, 'and three hearts float up');
+      await wait(2600);
+      ok(await d.$('.hearts') === null && await d.$eval('#stage .couple', e => !e.classList.contains('alive')), 'then the hearts are gone and they stand still');
+      const r = await (await d.$('#stage .couple')).boundingBox();
+      await d.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await d.mouse.down(); await wait(700);
+      ok(await d.$$eval('.hearts i', l => l.length) === 10 && await d.$eval('#stage .couple', e => e.classList.contains('a-hop')), 'holding them: a bigger burst');
+      await d.mouse.up(); await wait(150);
+      ok(await d.$$eval('.hearts i', l => l.length) === 10, 'letting go after a hold adds no more');
+      ok(d.url() === url, 'and the page stays where it was');
+      await d.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(700);
+      await d.click('#stage .couple'); await wait(300);
+      ok(await d.$('.hearts i') !== null, 'on the sofa too');
+      await wait(2500);
+      await d.ctx.close();
+      const ph = await m.page(b, A, { viewport: { width: 320, height: 700 } }); await ph.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(ph);
+      const pr = await (await ph.$('#mast-art .couple')).boundingBox();
+      await ph.mouse.move(pr.x + pr.width / 2, pr.y + pr.height / 2); await ph.mouse.down(); await wait(700); await ph.mouse.up(); await wait(350);
+      ok(await ph.$$eval('.hearts i', l => l.length) === 10, 'on a phone, the drawing in the header');
+      await ph.screenshot({ path: shots + ename + '-hearts.png' });
+      ok(await ph.$$eval('.hearts i', l => l.every(h => { const b = h.getBoundingClientRect(); return b.left >= -40 && b.right <= innerWidth + 40; })), 'the hearts stay about on screen at 320 px');
+      await wait(2500);
+      await ph.emulateMedia({ reducedMotion: 'reduce' });
+      await ph.click('#mast-art .couple'); await wait(250);
+      ok(await ph.$eval('#mast-art .couple', e => !e.classList.contains('alive')) && await ph.$$eval('.hearts i', l => l.length) === 3, 'with reduced motion: they keep still, the hearts only fade in and out');
+      const errs = [...d.errors, ...ph.errors];
+      ok(!errs.length, 'no page errors ' + errs.join(' | '));
+      await ph.ctx.close();
     }
     console.log('--', ename); console.log(res.join('\n'));
     await b.close();

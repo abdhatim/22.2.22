@@ -26,7 +26,7 @@ const run = async (file, fix = s => s) => {
 };
 // every migration, in order, on an empty database; then again for the ones written to be safe to repeat
 for (const f of M) await run(f, f.includes('push_notifications') ? noNet : undefined);
-for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down|want_to_go|greetings_once/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
+for (const f of M.filter(f => /reactions_replies|fix_tidy_up|push_notifications|lock_down|want_to_go|greetings_once|place_photos/.test(f))) await run(f, f.includes('push_notifications') ? noNet : undefined);
 // push_config is set once outside migrations, as in README.md
 await db.exec(`insert into push_config (id, url, secret) values (1, 'https://x.supabase.co/functions/v1/notify', 's3cret')`);
 const calls = async () => (await db.query('select body, headers, url from net.calls order by id')).rows;
@@ -99,6 +99,8 @@ refused = false; try { await db.exec(`insert into places (name, lat, lng, visite
 ok(refused, 'a place we have been still needs a date');
 const old = (await db.query(`select count(*) n from places where want`)).rows[0];
 ok(Number(old.n) === 1, 'places from before are all places we have been', old);
+const ph = (await db.query(`select column_name, is_nullable from information_schema.columns where table_name = 'places' and column_name = 'photo'`)).rows[0];
+ok(ph && ph.is_nullable === 'YES', 'a place can have a photo, and does not need one', ph);
 // lock down: no new accounts, and the trigger-only functions are off the API
 await db.exec(`reset role`);
 refused = false; try { await db.exec(`insert into auth.users (id, email) values (gen_random_uuid(), 'third@example.com')`); } catch (e) { refused = /New accounts are closed/.test(e.message); }

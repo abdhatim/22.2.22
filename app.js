@@ -287,9 +287,9 @@ function flushOutbox() {
    nothing to rebuild (the database clears a review's reactions and replies with it) and no second notification */
 const HOLD_MS = 6500; /* a little longer than the Undo toast */
 const held = new Map();
-function hold(w) {
+function hold(w, after) {
   const id = uuid();
-  held.set(id, { w, timer: setTimeout(() => sendHeld(id), HOLD_MS) });
+  held.set(id, { w, after, timer: setTimeout(() => sendHeld(id), HOLD_MS) });
   return id;
 }
 /* Undo: true if the write had not gone out yet */
@@ -300,8 +300,9 @@ function unhold(id) {
 function sendHeld(id) {
   const h = held.get(id); if (!h) return Promise.resolve();
   clearTimeout(h.timer); held.delete(id);
-  const { w } = h;
+  const { w, after } = h;
   return (w.op === 'upsert' ? state.store.upsert(w.table, w.row, w.keys) : state.store.remove(w.table, w.match))
+    .then(() => { if (after) after(); })
     .catch(e => { toast('Could not delete: ' + why(e)); refresh().catch(offline); });
 }
 const sendAllHeld = () => Promise.all([...held.keys()].map(sendHeld));
@@ -493,6 +494,11 @@ const avgFor = (kind, id) => {
   const s = revsFor(kind, id).map(r => r.stars).filter(x => x != null);
   return s.length ? s.reduce((a, b) => a + b, 0) / s.length : null;
 };
+/* blind ratings: their stars and words stay hidden until I have rated it too (or chose to look) */
+const peeked = new Set();
+const blind = it => isCloud() && !peeked.has(`${it.kind}:${it.id}`) && !(myRev(it) && hasWords(myRev(it)))
+  && revsFor(it.kind, it.id).some(r => r.user_id !== state.me.id && hasWords(r));
+const seenAvg = it => blind(it) ? null : avgFor(it.kind, it.id);
 const fmtStars = v => (Math.round(v * 2) / 2).toFixed(1).replace(/\.0$/, '');
 const starsEl = v => `<span class="stars" style="--v:${v == null ? 0 : (v / 5) * 100}%" ${v == null ? 'aria-hidden="true"' : `role="img" aria-label="${fmtStars(v)} out of 5"`}>★★★★★</span>`;
 const fmtRuntime = m => !m ? '' : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${String(m % 60).padStart(2, '0')} min`;
@@ -752,7 +758,7 @@ function render(opts = {}) {
   const by = {
     recent: (a, b) => String(b.created_at || '').localeCompare(String(a.created_at || '')),
     watched: (a, b) => String(b.date || '').localeCompare(String(a.date || '')),
-    rating: (a, b) => (avgFor(kind, b.id) ?? -1) - (avgFor(kind, a.id) ?? -1),
+    rating: (a, b) => (seenAvg(b) ?? -1) - (seenAvg(a) ?? -1),
     title: (a, b) => a.details.title.localeCompare(b.details.title),
     year: (a, b) => String(b.details.year).localeCompare(String(a.details.year)),
   }[state.sort];
@@ -788,7 +794,7 @@ function stubRight(it) {
   if (it.status === 'watchlist' || it.status === 'toread') return '<span class="waiting">Not yet</span>';
   if (it.kind === 'show' && it.status === 'watching') return `<span class="waiting">${it.season != null ? `S${it.season} · E${it.episode}` : 'Not started'}</span>`;
   if (it.kind === 'book' && it.status === 'reading') { const p = pct(it, myRev(it)); return p != null ? `<span class="waiting">${p}%</span>` : '<span></span>'; }
-  const avg = avgFor(it.kind, it.id);
+  const avg = seenAvg(it);
   return avg != null ? starsEl(avg) : '<span class="stars unrated" style="--v:0%" role="img" aria-label="No rating yet" title="No rating yet">★★★★★</span>';
 }
 function bookmarks(it) {
@@ -951,6 +957,10 @@ function renderItem() {
   const mine = myRev(it), others = revsFor(kind, id).filter(r => r.user_id !== state.me.id && hasWords(r));
   const genres = [...(kind === 'book' ? bookGenres(d.genres) : d.genres || []).map(g => `<span>${esc(g)}</span>`), d.tmdb_rating ? `<span>TMDB ${esc(d.tmdb_rating)}</span>` : ''].join('');
   const p = isCloud() ? partner() : null;
+  const hidden = blind(it), key = `${kind}:${id}`;
+  /* the moment I rate it, theirs turns over */
+  const unveil = !hidden && state.blindWas === key;
+  state.blindWas = hidden ? key : null;
   const waiting = !isCloud() || others.length ? ''
     : `<article class="review placeholder"><p>${p ? `Mestanyeen ra2y ${bdi(p.name)}…` : 'No other review yet.'}</p></article>`;
   /* what we did with it comes first once we have started; before that, what it is about */
@@ -970,7 +980,7 @@ function renderItem() {
       ${reviewable ? `<div class="section-h label">${isCloud() ? 'Our reviews' : 'Your review'}</div>
       <div class="reviews">
         ${state.editing || getDraft(it) || !mine || !hasWords(mine) ? editorCard(it, mine) : reviewCard(it, mine, true)}
-        ${others.map(r => reviewCard(it, r, false)).join('')}
+        ${others.map(r => hidden ? sealedCard(r) : reviewCard(it, r, false, unveil)).join('')}
         ${waiting}
       </div>` : ''}
       ${started && memOn() ? memoryHtml(it) : ''}`;
@@ -1011,6 +1021,7 @@ function renderItem() {
   if ($('#r-save', el)) wireEditor(it, mine);
   wireSocial(it, el);
   $$('[data-spoil]', el).forEach(b => b.onclick = () => { spoilOk.add(b.dataset.spoil); renderItem(); });
+  $$('[data-peek]', el).forEach(b => b.onclick = () => { peeked.add(key); renderItem(); });
   if (started && memOn()) wireMemory(it, el);
   if (itemNew(it)) { markSeen(`${kind}:${id}`); dots(); }
   if (kind === 'show' && it.status === 'watching') wireProgress(it);
@@ -1034,14 +1045,22 @@ async function freshen(it) {
   } catch (e) { /* try again next time */ } finally { freshening.delete(it.id); }
 }
 
-function reviewCard(it, r, isMine) {
+function sealedCard(r) {
+  const name = r.user_name || 'Them';
+  return `<article class="review sealed" data-ru="${esc(r.user_id)}">
+    <header>${sealHtml(r.user_id, name)}<span class="who">${bdi(name)}</span>${revFresh(r) ? NEW_TAG : ''}<span class="stars unrated" style="--v:0%" aria-hidden="true">★★★★★</span></header>
+    <p class="none">Hidden until you rate it.</p>
+    <footer class="label"><span></span><span class="r-acts"><button type="button" class="text-btn label" data-peek>Show anyway</button></span></footer>
+  </article>`;
+}
+function reviewCard(it, r, isMine, unveil) {
   const name = isMine ? state.me.name : (r.user_name || 'Them');
   const none = 'Stars only.';
   const ru = isMine ? state.me.id : r.user_id;
   const likeable = !isMine && reactOn();
   const hide = spoils(it, r), spoilKey = esc(`${it.id}:${r.user_id}:${r.updated_at}`);
   const hiddenReplies = hide && !r.review && repliesOf(it, ru).length;
-  return `<article class="review${likeable ? ' likeable' : ''}" data-ru="${esc(ru)}">
+  return `<article class="review${likeable ? ' likeable' : ''}${unveil ? ' unveil' : ''}" data-ru="${esc(ru)}">
     <header>${sealHtml(ru, name)}<span class="who">${bdi(name)}</span>${!isMine && revFresh(r) ? NEW_TAG : ''}${r.stars != null ? starsEl(r.stars) : ''}</header>
     ${r.review && hide ? `<div class="spoiler"><p dir="auto" aria-hidden="true">${esc(r.review)}</p><button type="button" class="spoil-btn label" data-spoil="${spoilKey}">Spoiler (${SE(r)}) · Show</button></div>`
       : r.review ? `<p dir="auto">${esc(r.review)}</p>` : `<p class="none">${esc(none)}</p>`}
@@ -2133,7 +2152,7 @@ async function watchAlone(it) {
   }
 }
 
-/* ---------- memories: how we watched it, a note, a photo ---------- */
+/* ---------- memories: how we watched it and a note (photos live on places now; these helpers serve them) ---------- */
 const memOn = () => isCloud() && !state.missing.has('memories');
 const memKey = it => `${it.kind}:${it.id}`;
 const HOW = { cinema: 'Cinema', home: 'Home', call: 'On a call', away: 'Somewhere else' };
@@ -2170,10 +2189,9 @@ async function shrink(file) {
 function memoryHtml(it) {
   const m = state.mems.get(memKey(it)), head = '<div class="section-h label">Memory</div>';
   if (state.memEdit === memKey(it)) return head + memForm(it, m);
-  if (!m) return `${head}<button type="button" class="mem-add" id="m-add"><span class="label">+ Add a photo or a note</span></button>`;
+  if (!m) return `${head}<button type="button" class="mem-add" id="m-add"><span class="label">+ Add a note</span></button>`;
   const who = m.updated_by ? nameOf(m.updated_by) : '';
-  return `${head}<article class="mem${m.photo ? ' has-photo' : ''}">
-    ${m.photo ? `<figure class="polaroid">${photoImg(m.photo, 'Our photo from ' + it.details.title)}</figure>` : ''}
+  return `${head}<article class="mem">
     <div class="mem-b">
       ${m.how && HOW[m.how] && it.kind !== 'book' ? `<dl><div><dt class="label">How</dt><dd>${HOW[m.how]}</dd></div></dl>` : ''}
       ${m.note ? `<p dir="auto">${esc(m.note)}</p>` : ''}
@@ -2183,17 +2201,7 @@ function memoryHtml(it) {
 }
 function memForm(it, m = {}) {
   const how = state.memDraft ? state.memDraft.how : m.how;
-  const photo = state.memDraft && state.memDraft.preview ? `<img src="${esc(state.memDraft.preview)}" alt="" class="ok">`
-    : state.memDraft && state.memDraft.drop ? '' : m.photo ? photoImg(m.photo) : '';
   return `<form class="mem-form" id="m-form" novalidate>
-    <div class="mem-photo">
-      <figure class="polaroid${photo ? '' : ' empty'}">${photo || '<span class="label">No photo</span>'}</figure>
-      <div class="mem-photo-acts">
-        <label class="secondary" for="m-file">${photo ? 'Change photo' : 'Add photo'}</label>
-        <input type="file" id="m-file" accept="image/*" class="sr-only">
-        ${photo ? '<button type="button" class="text-btn label" id="m-unphoto">Remove photo</button>' : ''}
-      </div>
-    </div>
     ${it.kind !== 'book' ? `<div class="f"><span class="label" id="m-how-l">How</span><div class="seg label how" role="group" aria-labelledby="m-how-l">${Object.entries(HOW).map(([k, v]) =>
       `<button type="button" data-how="${k}" aria-pressed="${how === k}" class="${how === k ? 'on' : ''}">${v}</button>`).join('')}</div></div>` : ''}
     <label class="f" for="m-note"><span class="label">Note</span><textarea id="m-note" maxlength="1000" dir="auto" placeholder="Write a note…"></textarea></label>
@@ -2202,10 +2210,6 @@ function memForm(it, m = {}) {
   </form>`;
 }
 function wireMemory(it, el) {
-  fillPhotos(el);
-  const pic = $('.mem .polaroid img', el);
-  if (pic) { pic.tabIndex = 0; pic.setAttribute('role', 'button'); pic.setAttribute('aria-label', 'Open the photo');
-    pic.onclick = () => viewPhoto(pic); pic.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); viewPhoto(pic); } }; }
   const key = memKey(it), m = state.mems.get(key);
   const add = $('#m-add', el), edit = $('#m-edit', el);
   const open = () => { state.memEdit = key; state.memDraft = { how: m ? m.how : null }; renderItem(); };
@@ -2218,23 +2222,11 @@ function wireMemory(it, el) {
   const keep = () => { state.dirty = true; d.note = note.value; };
   note.oninput = keep;
   $$('[data-how]', form).forEach(b => b.onclick = () => { keep(); d.how = d.how === b.dataset.how ? null : b.dataset.how; renderItem(); });
-  $('#m-file', form).onchange = async e => {
-    const file = e.target.files && e.target.files[0]; if (!file) return;
-    keep();
-    try {
-      const blob = await shrink(file);
-      if (d.preview) URL.revokeObjectURL(d.preview);
-      d.blob = blob; d.preview = URL.createObjectURL(blob); d.drop = false;
-      renderItem();
-    } catch (err) { toast(err.message); }
-  };
-  const un = $('#m-unphoto', form);
-  if (un) un.onclick = () => { keep(); if (d.preview) URL.revokeObjectURL(d.preview); d.blob = null; d.preview = null; d.drop = true; renderItem(); };
-  const close = () => { if (d.preview) URL.revokeObjectURL(d.preview); state.memEdit = null; state.memDraft = null; state.dirty = false; renderItem(); };
+  const close = () => { state.memEdit = null; state.memDraft = null; state.dirty = false; renderItem(); };
   $('#m-cancel', form).onclick = close;
   const del = $('#m-del', form);
   if (del) del.onclick = async () => {
-    if (!(await ask('Delete this memory?', m && m.photo ? 'The photo is deleted too.' : '', 'Delete'))) return;
+    if (!(await ask('Delete this memory?', '', 'Delete'))) return;
     try {
       await state.store.remove('memories', { kind: it.kind, item_id: it.id });
       state.mems.delete(key);
@@ -2246,14 +2238,8 @@ function wireMemory(it, el) {
     e.preventDefault();
     const btn = $('#m-save', form); btn.disabled = true;
     const was = state.mems.get(key) || null;
-    let photo = d.drop ? null : (was && was.photo) || null, uploaded = null;
+    const photo = (was && was.photo) || null;   /* one kept from before photos moved to places stays as it was */
     try {
-      if (d.blob) {
-        uploaded = `${it.kind}/${it.id}/${uuid()}.jpg`;
-        const { error } = await sb.storage.from('stubs').upload(uploaded, await d.blob.arrayBuffer(), { contentType: 'image/jpeg', upsert: false });
-        if (error) { uploaded = null; throw error; }
-        photo = uploaded;
-      }
       const row = { kind: it.kind, item_id: it.id, place: null, how: it.kind !== 'book' ? d.how || null : null,
         note: note.value.trim() || null, photo, updated_by: state.me.id, updated_at: nowISO() };
       if (!row.how && !row.note && !row.photo) {
@@ -2262,15 +2248,10 @@ function wireMemory(it, el) {
       } else {
         await state.store.upsert('memories', row, ['kind', 'item_id']);
         state.mems.set(key, row);
-        if (uploaded && d.preview) photoUrls.set(uploaded, { url: d.preview, until: Date.now() + 3500e3 });
       }
-      if (was && was.photo && was.photo !== photo) sb.storage.from('stubs').remove([was.photo]).catch(() => {});
       state.memEdit = null; state.memDraft = null; state.dirty = false;
       renderItem(); toast(state.mems.has(key) ? 'Saved' : 'Deleted');
-    } catch (err) {
-      if (uploaded) sb.storage.from('stubs').remove([uploaded]).catch(() => {});
-      btn.disabled = false; toast('Could not save: ' + why(err));
-    }
+    } catch (err) { btn.disabled = false; toast('Could not save: ' + why(err)); }
   };
 }
 /* a photo, full screen: tap anywhere or Escape to close */
@@ -2297,7 +2278,7 @@ function stubsHtml() {
     const d = asDate(it.date || m.updated_at);
     return `<li style="--i:${Math.min(i, 12)}"><a href="${itemHref(it)}" class="tl-a">
       <span class="tl-d label"><b>${d.toLocaleDateString('en-GB', { day: 'numeric' })}</b>${esc(d.toLocaleDateString('en-GB', { month: 'short', year: 'numeric' }))}</span>
-      <span class="tl-pic">${m.photo ? `<figure class="polaroid">${photoImg(m.photo)}</figure>` : `<span class="tl-art">${artBox(it.kind, it.details, 'thumb')}</span>`}</span>
+      <span class="tl-pic"><span class="tl-art">${artBox(it.kind, it.details, 'thumb')}</span></span>
       <span class="tl-b"><b class="t">${bdi(it.details.title)}</b>${it.kind !== 'book' && HOW[m.how] ? `<span class="tl-where">${HOW[m.how]}</span>` : ''}${m.note ? `<span class="tl-note" dir="auto">${esc(m.note)}</span>` : ''}</span>
     </a></li>`;
   }).join('')}</ol></section>`;
@@ -2344,7 +2325,7 @@ function wrapSlides(year) {
     slides.push({ cls: 'w-dark', html: `<div class="w-kick label">Busiest month</div><div class="w-mid">${MONTHS[mi]}</div><p class="w-sub">${plural(top, 'thing', 'things')} finished.</p>
       <div class="w-bars" aria-hidden="true">${months.map((n, i) => `<i style="--h:${top ? Math.max(4, Math.round(n / top * 100)) : 4}%"${i === mi ? ' class="on"' : ''}><b>${MONTHS[i][0]}</b></i>`).join('')}</div>` });
   }
-  const rated = all.map(it => ({ it, avg: avgFor(it.kind, it.id) })).filter(x => x.avg != null).sort((a, b) => b.avg - a.avg || String(b.it.date).localeCompare(String(a.it.date)));
+  const rated = all.map(it => ({ it, avg: seenAvg(it) })).filter(x => x.avg != null).sort((a, b) => b.avg - a.avg || String(b.it.date).localeCompare(String(a.it.date)));
   if (rated.length) {
     const fav = rated[0].it, rs = revsFor(fav.kind, fav.id).filter(r => r.stars != null);
     slides.push({ cls: 'w-paper', html: `<div class="w-kick label">Our favourite</div>
@@ -2370,9 +2351,7 @@ function wrapSlides(year) {
   if (memOn()) {
     const ms = [...state.mems.values()].filter(m => { const it = state.items[m.kind] && state.items[m.kind].get(String(m.item_id)); return it && all.includes(it); });
     if (ms.length) {
-      const pics = ms.filter(m => m.photo).slice(0, 4);
-      slides.push({ cls: 'w-red', html: `<div class="w-kick label">Memories</div><div class="w-big">${ms.length}</div><p class="w-sub">${ms.length === 1 ? 'memory' : 'memories'} kept.</p>
-        ${pics.length ? `<div class="w-pics">${pics.map(m => `<figure class="polaroid">${photoImg(m.photo)}</figure>`).join('')}</div>` : ''}` });
+      slides.push({ cls: 'w-red', html: `<div class="w-kick label">Memories</div><div class="w-big">${ms.length}</div><p class="w-sub">${ms.length === 1 ? 'memory' : 'memories'} kept.</p>` });
     }
   }
   slides.push({ cls: 'w-intro', html: `<div class="w-year sm">${year}</div><p class="w-sub">${plural(all.length, 'thing', 'things')} together${soFar ? ' so far' : ''}.</p>
@@ -2634,10 +2613,11 @@ function drawPlaces() {
     const head = yearsShown && y !== year ? `<h3 class="label places-y">${esc(y)}</h3>` : '';
     year = y;
     return `${head}<button type="button" class="pl-row${p.id === mapState.sel ? ' on' : ''}" data-place="${esc(p.id)}">
-      <span class="pl-pair${p.want ? ' want' : ''}" aria-hidden="true">${PAIR}</span>
+      ${p.photo && !p.want ? `<span class="pl-pic" aria-hidden="true">${photoImg(p.photo)}</span>` : `<span class="pl-pair${p.want ? ' want' : ''}" aria-hidden="true">${PAIR}</span>`}
       <span class="pl-t"><b>${bdi(p.name)}</b>${p.note ? `<small dir="auto">${esc(p.note)}</small>` : p.address ? `<small>${bdi(p.address)}</small>` : ''}</span>
       ${p.want ? '' : `<span class="label pl-d">${esc(fmtShort(p.visited_on))}</span>`}</button>`;
   }).join('');
+  if (isCloud()) fillPhotos(list);
 }
 
 function drawCard() {
@@ -2647,11 +2627,15 @@ function drawCard() {
   card.hidden = false;
   if (d || mapState.editing) { placeForm(card, mapState.editing ? p : d); return; }
   const visits = visitsOf(p), others = visits.filter(x => x.id !== p.id);
-  card.innerHTML = `<article class="pl-card" aria-labelledby="pl-h">
+  const pic = isCloud() && !p.want && p.photo, behind = pic ? others.filter(x => x.photo).slice(0, 2) : [];
+  card.innerHTML = `<article class="pl-card${pic ? ' has-photo' : ''}" aria-labelledby="pl-h">
     <button type="button" class="x" data-pl="close" aria-label="Close">✕</button>
-    <h2 id="pl-h">${bdi(p.name)}</h2>
-    ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
-    <p class="label pl-when">${p.want ? 'Want to go' : esc(fmtLong(p.visited_on))}</p>
+    <div class="pl-top">
+      ${pic ? `<div class="pl-stack">${behind.map((x, i) => `<figure class="polaroid behind b${i}" aria-hidden="true">${photoImg(x.photo)}</figure>`).join('')}<figure class="polaroid">${photoImg(p.photo, 'Our photo from ' + p.name)}</figure></div>` : ''}
+      <div><h2 id="pl-h">${bdi(p.name)}</h2>
+      ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
+      <p class="label pl-when">${p.want ? 'Want to go' : esc(fmtLong(p.visited_on))}</p></div>
+    </div>
     ${p.note ? `<p class="pl-note" dir="auto">${esc(p.note)}</p>` : ''}
     ${others.length ? `<p class="pl-more label">Also here: ${others.map(x => `<button type="button" class="text-btn label" data-visit="${esc(x.id)}">${esc(fmtShort(x.visited_on))}</button>`).join(' ')}</p>` : ''}
     <footer class="pl-foot label">
@@ -2664,9 +2648,30 @@ function drawCard() {
       <button type="button" class="text-btn label danger" data-pl="del">Delete</button>
     </div>
   </article>`;
+  if (pic) wireStack(card, p, visits);
+}
+/* the photo opens big on a tap; a swipe flips to the next visit's (or the one before) */
+function wireStack(card, p, visits) {
+  fillPhotos(card);
+  const img = $('.pl-stack .polaroid:not(.behind) img', card); if (!img) return;
+  img.tabIndex = 0; img.setAttribute('role', 'button'); img.setAttribute('aria-label', 'Open the photo');
+  img.onkeydown = e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); viewPhoto(img); } };
+  const withPics = visits.filter(x => x.photo), at = withPics.findIndex(x => x.id === p.id);
+  let x0 = null, moved = false;
+  img.addEventListener('touchstart', e => { x0 = e.touches[0].clientX; moved = false; }, { passive: true });
+  img.addEventListener('touchend', e => {
+    if (x0 == null) return;
+    const dx = e.changedTouches[0].clientX - x0; x0 = null;
+    if (Math.abs(dx) < 40 || withPics.length < 2) return;
+    moved = true;
+    const next = withPics[(at + (dx < 0 ? 1 : -1) + withPics.length) % withPics.length];
+    selectPlace(next.id, false);
+  }, { passive: true });
+  img.onclick = () => { if (!moved) viewPhoto(img); moved = false; };
 }
 function placeForm(card, p) {
   const isNew = !mapState.editing, want = !!p.want && !mapState.went;
+  dropPhotoDraft(); mapState.photo = { had: !isNew && p.photo ? p.photo : null };
   card.innerHTML = `<form class="pl-card pl-form" novalidate aria-labelledby="pl-h" data-want="${want}">
     <button type="button" class="x" data-pl="cancel" aria-label="Cancel">✕</button>
     <h2 id="pl-h" class="sr-only">${isNew ? 'Add this place' : 'Edit this place'}</h2>
@@ -2676,10 +2681,36 @@ function placeForm(card, p) {
     ${p.address ? `<p class="pl-addr">${bdi(p.address)}</p>` : ''}
     <label class="field pl-date-f"${want ? ' hidden' : ''}><span class="label">Date</span><input id="pl-date" type="date" required max="${today()}" value="${esc(p.visited_on || today())}"></label>
     <label class="field"><span class="label">Note</span><textarea id="pl-note" rows="3" maxlength="4000" dir="auto" placeholder="${want ? '' : 'What we did there'}">${esc(p.note || '')}</textarea></label>
+    ${isCloud() ? `<div class="mem-photo pl-photo"${want ? ' hidden' : ''}></div>` : ''}
     <div class="pl-acts"><button type="button" class="text-btn label" data-pl="cancel">Cancel</button><button class="primary" id="pl-save">Save</button></div>
   </form>`;
   const form = $('form', card);
   form.onsubmit = e => { e.preventDefault(); savePlace(p, isNew); };
+  drawFormPhoto();
+}
+const dropPhotoDraft = () => { if (mapState.photo && mapState.photo.preview) URL.revokeObjectURL(mapState.photo.preview); mapState.photo = null; };
+/* the photo part of the form, redrawn on its own so what was typed stays */
+function drawFormPhoto() {
+  const box = $('.pl-photo'), d = mapState.photo; if (!box || !d) return;
+  const shown = d.preview ? `<img src="${esc(d.preview)}" alt="" class="ok">` : !d.drop && d.had ? photoImg(d.had) : '';
+  box.innerHTML = `<figure class="polaroid${shown ? '' : ' empty'}">${shown || '<span class="label">No photo</span>'}</figure>
+    <div class="mem-photo-acts">
+      <label class="secondary" for="pl-file">${shown ? 'Change photo' : 'Add photo'}</label>
+      <input type="file" id="pl-file" accept="image/*" class="sr-only">
+      ${shown ? '<button type="button" class="text-btn label" id="pl-unphoto">Remove photo</button>' : ''}
+    </div>`;
+  fillPhotos(box);
+  $('#pl-file', box).onchange = async e => {
+    const file = e.target.files && e.target.files[0]; if (!file) return;
+    try {
+      const blob = await shrink(file);
+      if (d.preview) URL.revokeObjectURL(d.preview);
+      d.blob = blob; d.preview = URL.createObjectURL(blob); d.drop = false;
+      drawFormPhoto();
+    } catch (err) { toast(err.message); }
+  };
+  const un = $('#pl-unphoto', box);
+  if (un) un.onclick = () => { if (d.preview) URL.revokeObjectURL(d.preview); d.blob = null; d.preview = null; d.drop = true; drawFormPhoto(); };
 }
 /* Been / Want to go in the form: flips the date on or off without losing what was typed */
 function setKind(kind) {
@@ -2687,6 +2718,7 @@ function setKind(kind) {
   form.dataset.want = String(kind === 'want');
   $$('[data-plkind]', form).forEach(b => { const on = b.dataset.plkind === kind; b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); });
   $('.pl-date-f', form).hidden = kind === 'want';
+  const ph = $('.pl-photo', form); if (ph) ph.hidden = kind === 'want';
   $('#pl-note').placeholder = kind === 'want' ? '' : 'What we did there';
 }
 
@@ -2696,23 +2728,39 @@ async function savePlace(p, isNew) {
   if (!name) { toast('Give the place a name'); $('#pl-name').focus(); return; }
   if (!want && !/^\d{4}-\d{2}-\d{2}$/.test(date)) { toast('Pick the date you went'); $('#pl-date').focus(); return; }
   const btn = $('#pl-save'); btn.disabled = true;
+  const d = mapState.photo || {}, id = isNew ? uuid() : p.id;
+  const was = isNew ? null : p.photo || null;
+  let photo = want || d.drop ? null : was, uploaded = null;
   const row = isNew
-    ? { id: uuid(), place_id: p.place_id || null, name, address: p.address || null, lat: p.lat, lng: p.lng, want, visited_on: date, note: note || null,
+    ? { id, place_id: p.place_id || null, name, address: p.address || null, lat: p.lat, lng: p.lng, want, visited_on: date, note: note || null,
         added_by: isCloud() ? state.me.id : null, created_at: nowISO(), updated_at: nowISO() }
     : { ...p, name, want, visited_on: date, note: note || null, updated_at: nowISO() };
   try {
+    if (d.blob && !want && isCloud()) {
+      uploaded = `places/${id}/${uuid()}.jpg`;
+      const { error } = await sb.storage.from('stubs').upload(uploaded, await d.blob.arrayBuffer(), { contentType: 'image/jpeg', upsert: false });
+      if (error) { uploaded = null; throw error; }
+      photo = uploaded;
+      if (d.preview) { photoUrls.set(uploaded, { url: d.preview, until: Date.now() + 3500e3 }); d.preview = null; }   /* the preview stays as its picture */
+    }
+    if (photo || was) row.photo = photo;
     await state.store.upsert('places', row, ['id']);
+    if (was && was !== photo) sb.storage.from('stubs').remove([was]).catch(() => {});
+    dropPhotoDraft();
     state.places.set(row.id, row);
     mapState.draft = null; mapState.editing = false; mapState.went = false; mapState.sel = row.id; mapState.tab = want ? 'want' : 'been';
     if (document.activeElement) document.activeElement.blur();
     paintMap(); drawCard(); toast('Saved');
-  } catch (err) { btn.disabled = false; toast('Could not save: ' + why(err)); }
+  } catch (err) {
+    if (uploaded) sb.storage.from('stubs').remove([uploaded]).catch(() => {});
+    btn.disabled = false; toast('Could not save: ' + why(err));
+  }
 }
 function deletePlace(p) {
   const ref = {};
   state.places.delete(p.id);
   mapState.sel = null;
-  ref.held = hold({ op: 'remove', table: 'places', match: { id: p.id } });
+  ref.held = hold({ op: 'remove', table: 'places', match: { id: p.id } }, p.photo && isCloud() ? () => sb.storage.from('stubs').remove([p.photo]).catch(() => {}) : null);
   paintMap(); drawCard();
   toast('Deleted', { label: 'Undo', run: () => {
     if (!unhold(ref.held)) { toast('Too late to undo'); return; }
@@ -2837,6 +2885,7 @@ function wireMap(el) {
     if (e.key !== 'Escape' || !state.route || state.route.v !== 'map' || e.target.matches('#map-q') || $('.ask-ov') || !$('#modal').hidden) return;
     const card = $('#map-card'); if (!card || card.hidden) return;
     e.preventDefault();
+    dropPhotoDraft();
     if (mapState.editing) { mapState.editing = false; mapState.went = false; drawCard(); } else closeCard();
   });
   $('#map-me', el).onclick = locateMe;
@@ -2856,6 +2905,7 @@ function wireMap(el) {
     const a = e.target.closest('[data-pl]'); if (!a) return;
     const p = mapState.sel && state.places.get(mapState.sel);
     if (a.dataset.pl === 'close' || a.dataset.pl === 'cancel') {
+      dropPhotoDraft();
       if (mapState.editing) { mapState.editing = false; mapState.went = false; drawCard(); } else closeCard();
     } else if (a.dataset.pl === 'edit' && p) { mapState.editing = true; drawCard(); $('#pl-note').focus(); }
     else if (a.dataset.pl === 'went' && p) { mapState.editing = true; mapState.went = true; drawCard(); $('#pl-date').focus(); }
@@ -2967,6 +3017,55 @@ function updateSeal() {
   b.innerHTML = f ? faceImg(f) : esc(initial(state.me && state.me.name));
   b.classList.toggle('face', !!f);
 }
+
+/* the drawings come alive: tap the two of them and they hop, sway or squish, and a few crayon hearts float up;
+   hold them for a bigger burst. Only the pair on a section, in the header and on the profile. */
+const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6c-.4-.3-7.4-4.6-9.2-8.9C1.4 8.4 3.3 5 6.6 5.1c2.2 0 3.9 1.4 5.4 3.4 1.6-2.1 3.3-3.5 5.6-3.4 3.3.1 5 3.6 3.6 6.8-1.9 4.2-8.8 8.4-9.2 8.7z"/></svg>';
+const HEART_INK = ['#E4572E', '#F08A24', '#8DB83A', '#E87A8C'];
+function hearts(at, n) {
+  const r = at.getBoundingClientRect(); if (!r.width) return;
+  const box = document.createElement('div'); box.className = 'hearts'; box.setAttribute('aria-hidden', 'true');
+  box.style.left = (r.left + r.width / 2) + 'px'; box.style.top = (r.top + r.height * .45) + 'px';
+  const big = n > 4;
+  /* near the top of the screen (the header drawing on a phone) they spread wider and rise less, so they stay in sight */
+  const room = Math.max(36, r.top + r.height * .45 - 14), lift = v => -Math.round(Math.min(v, room));
+  for (let i = 0; i < n; i++) {
+    const h = document.createElement('i');
+    const spread = (big ? 90 : 34) * (room < 100 ? 1.4 : 1);
+    h.style.cssText = `--dx:${Math.round((Math.random() * 2 - 1) * spread)}px;--dy:${lift((big ? 70 : 55) + Math.random() * (big ? 70 : 30))}px;`
+      + `--rot:${Math.round((Math.random() * 2 - 1) * 28)}deg;--s:${(big ? .8 : .7) + Math.random() * .6};--d:${Math.round(i * (big ? 55 : 110) + Math.random() * 60)}ms;color:${HEART_INK[i % HEART_INK.length]}`;
+    h.innerHTML = HEART;
+    box.appendChild(h);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 2400);
+}
+function cheer(c, big) {
+  if (!calm()) {
+    const moves = ['hop', 'sway', 'squish'];
+    c.classList.remove('alive', ...moves.map(x => 'a-' + x)); void c.offsetWidth;
+    c.classList.add('alive', 'a-' + (big ? 'hop' : moves[Math.floor(Math.random() * moves.length)]));
+  }
+  hearts(c, big ? 10 : 3);
+}
+(function wireCouple() {
+  const PAIR = '#stage .couple, #mast-art .couple, .profile .couple';
+  let down = null;
+  document.addEventListener('pointerdown', e => {
+    const c = e.target.closest && e.target.closest(PAIR); if (!c || e.button > 0) return;
+    down = { c, x: e.clientX, y: e.clientY, held: false };
+    down.timer = setTimeout(() => { if (down) { down.held = true; cheer(down.c, true); } }, 480);
+  });
+  const drop = () => { if (down) clearTimeout(down.timer); down = null; };
+  document.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) drop(); }, { passive: true });
+  document.addEventListener('pointercancel', drop);
+  document.addEventListener('pointerup', e => {
+    if (down && !down.held && e.target.closest && e.target.closest(PAIR) === down.c) cheer(down.c, false);
+    drop();
+  });
+  document.addEventListener('animationend', e => { if (e.target.classList && e.target.classList.contains('alive')) e.target.classList.remove('alive', 'a-hop', 'a-sway', 'a-squish'); });
+  document.addEventListener('contextmenu', e => { if (e.target.closest && e.target.closest(PAIR)) e.preventDefault(); });
+})();
 
 /* ---------- bulk import from the Notes app ---------- */
 function openImport(kind) {

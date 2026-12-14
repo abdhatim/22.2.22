@@ -110,7 +110,22 @@ a{color:inherit;text-decoration:none;}
 /* each section's pair stands on the perforation, at its right end */
 .stage{position:relative;margin:0 var(--gutter);}
 .stage .perforation{margin:0;}
-.stage .couple{position:absolute;right:76px;bottom:4px;height:76px;pointer-events:none;}
+.stage .couple{position:absolute;right:76px;bottom:4px;height:76px;}
+/* the drawings come alive: a tap makes them hop, sway or squish, and crayon hearts float up (app.js, cheer) */
+#stage .couple,#mast-art .couple,.profile .couple{cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;transform-origin:50% 100%;}
+.couple.a-hop{animation:c-hop .7s var(--ease-out);}
+.couple.a-sway{animation:c-sway .8s ease-in-out;}
+.couple.a-squish{animation:c-squish .6s var(--ease-out);}
+@keyframes c-hop{0%,100%{transform:none;}25%{transform:translateY(-9%) scale(1.02,.98);}45%{transform:translateY(0) scale(1.04,.95);}62%{transform:translateY(-4%);}80%{transform:translateY(0) scale(1.01,.99);}}
+@keyframes c-sway{0%,100%{transform:none;}20%{transform:rotate(-4deg);}45%{transform:rotate(3.5deg);}70%{transform:rotate(-2deg);}88%{transform:rotate(1deg);}}
+@keyframes c-squish{0%,100%{transform:none;}30%{transform:scale(1.07,.9);}55%{transform:scale(.97,1.05);}78%{transform:scale(1.02,.98);}}
+.hearts{position:fixed;z-index:60;width:0;height:0;pointer-events:none;}
+.hearts i{position:absolute;left:-9px;top:-9px;width:18px;height:18px;opacity:0;animation:heart-up 1.5s var(--ease-out) var(--d,0ms) forwards;}
+.hearts svg{display:block;width:100%;height:100%;fill:currentColor;stroke:rgba(60,30,20,.55);stroke-width:1.1;stroke-linejoin:round;filter:url(#crayon);}
+@keyframes heart-up{0%{opacity:0;transform:translate(0,0) scale(calc(var(--s) * .3));}15%{opacity:1;transform:translate(calc(var(--dx) * .2),calc(var(--dy) * .2)) scale(var(--s)) rotate(calc(var(--rot) * -.5));}
+  70%{opacity:1;}100%{opacity:0;transform:translate(var(--dx),var(--dy)) scale(calc(var(--s) * .9)) rotate(var(--rot));}}
+@media (prefers-reduced-motion:reduce){.hearts i{animation:heart-calm 1.4s ease var(--d,0ms) forwards;transform:translate(var(--dx),calc(var(--dy) * .5)) scale(var(--s));}}
+@keyframes heart-calm{0%,100%{opacity:0;}30%,70%{opacity:1;}}
 .stage.off .couple{display:none;}
 .mast-art{display:none;}
 .seal.face{overflow:hidden;}
@@ -297,6 +312,11 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .review footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;min-height:26px;color:var(--ink-soft);font-size:11px;}
 .review footer .text-btn{color:var(--accent);font-size:11px;}
 .review.placeholder{background:none;filter:none;border:1px dashed var(--rule);color:var(--ink-soft);}
+/* blind ratings: their card lies face down until I rate it, then turns over */
+.review.sealed{background:repeating-linear-gradient(-45deg,var(--paper-raised) 0 9px,var(--paper) 9px 18px);}
+.review.unveil{animation:unveil .55s var(--ease-out) both;transform-origin:50% 50%;}
+@keyframes unveil{from{transform:perspective(900px) rotateY(-90deg);opacity:.2;}to{transform:none;opacity:1;}}
+@media (prefers-reduced-motion:reduce){.review.unveil{animation:none;}}
 /* reactions and replies: a small bubble under the words, a heart on double-tap, a thread beneath */
 .review{position:relative;}
 .review.likeable{touch-action:manipulation;-webkit-user-select:none;user-select:none;}
@@ -868,7 +888,6 @@ button.react-chip:hover{border-color:var(--accent);}
 @media (hover:hover){.tl-a:hover .t{color:var(--accent);}}
 @media (max-width:480px){
   .mem.has-photo{grid-template-columns:minmax(0,1fr);}
-  .mem.has-photo .polaroid{width:min(78%,300px);justify-self:center;}
   .mem-photo{grid-template-columns:minmax(0,120px) minmax(0,1fr);}
   .tl-a{grid-template-columns:44px 64px minmax(0,1fr);gap:12px;}
   .tl::before{left:40px;}
@@ -887,8 +906,6 @@ html.still,html.still body{overflow:hidden;}
 .greet.long .greet-face{width:96px;height:96px;}
 
 /* a memory's photo, full screen */
-.mem .polaroid img{cursor:zoom-in;}
-.mem .polaroid img:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
 .photo-ov{position:fixed;inset:0;z-index:210;display:grid;place-items:center;background:rgba(12,8,8,.92);cursor:zoom-out;
   padding:max(20px,env(safe-area-inset-top)) 16px max(20px,env(safe-area-inset-bottom));animation:greet-in .25s var(--ease-out);}
 .photo-ov{grid-template:minmax(0,1fr) / minmax(0,1fr);}
@@ -963,9 +980,6 @@ html.still,html.still body{overflow:hidden;}
 .w-who .seal{width:64px;height:64px;font-size:26px;}
 .w-who b{font-family:var(--display);font-weight:500;font-size:64px;line-height:1;}
 .w-who .label{font-size:12px;letter-spacing:.2em;}
-.w-pics{display:flex;justify-content:center;margin-top:12px;}
-.w-pics .polaroid{width:96px;margin:0 -10px;padding:5px 5px 16px;}
-.w-pics .polaroid:nth-child(even){transform:rotate(4deg) translateY(8px);}
 @keyframes wbar{from{width:0;}}
 @media (prefers-reduced-motion:reduce){.wrap,.wrap.out,.w-slide,.w-bar i.now b{animation:none;}}
 .w-sub,.empty,.match-t p,.ahead span{text-wrap:balance;}
@@ -1003,6 +1017,16 @@ html.still,html.still body{overflow:hidden;}
 .pl-card{position:relative;margin:0;padding:18px 20px 16px;}
 .pl-card .x{position:absolute;right:10px;top:10px;width:36px;height:36px;padding:0;border-radius:50%;border:1px solid var(--rule);background:var(--paper-raised);color:var(--ink-soft);font-size:14px;line-height:1;}
 .pl-card .x:hover{color:var(--accent);border-color:var(--accent);}
+.pl-card.has-photo .pl-top{display:grid;grid-template-columns:96px minmax(0,1fr);gap:18px;align-items:start;margin-bottom:6px;}
+/* this visit's photo on top; other visits' peek out behind, tilted the other way */
+.pl-stack{position:relative;margin:4px 0 8px 2px;}
+.pl-stack .polaroid{position:relative;z-index:2;padding:5px 5px 17px;}
+.pl-stack .polaroid.behind{position:absolute;inset:0;z-index:1;}
+.pl-stack .polaroid.b0{transform:rotate(5deg) translate(7px,2px);}
+.pl-stack .polaroid.b1{transform:rotate(-8deg) translate(-5px,4px);}
+.pl-stack .polaroid:not(.behind) img{cursor:zoom-in;touch-action:pan-y;}
+.pl-stack .polaroid img:focus-visible{outline:2px solid var(--accent);outline-offset:3px;}
+.pl-form .pl-photo{margin:2px 0 16px;grid-template-columns:minmax(0,110px) minmax(0,1fr);}
 .pl-card h2{font-family:var(--display);font-weight:500;font-size:24px;line-height:1.15;margin:0 44px 4px 0;overflow-wrap:anywhere;text-wrap:balance;}
 .pl-addr{margin:0 0 10px;color:var(--ink-soft);font-size:14.5px;line-height:1.4;overflow-wrap:anywhere;}
 .pl-when{margin:0 0 10px;color:var(--accent);font-size:11.5px;}
@@ -1059,6 +1083,9 @@ html.still,html.still body{overflow:hidden;}
 .pl-row.on{background:var(--paper-raised);box-shadow:inset 2px 0 0 var(--accent);}
 .pl-pin{flex:none;width:10px;height:10px;margin-left:4px;border-radius:50% 50% 50% 0;transform:rotate(-45deg);background:var(--ink-soft);}
 .pl-pair{flex:none;display:flex;align-items:flex-end;width:34px;}
+.pl-pic{flex:none;display:block;width:34px;height:34px;border-radius:2px;overflow:hidden;background:#E6DED0;box-shadow:0 1px 2px rgba(0,0,0,.2);transform:rotate(-3deg);}
+.pl-pic img{display:block;width:100%;height:100%;object-fit:cover;opacity:0;transition:opacity .3s;}
+.pl-pic img[src]{opacity:1;}
 .pl-pair img{width:20px;height:20px;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25));}
 .pl-pair img + img{margin-left:-7px;transform:translateY(-2px) rotate(8deg);}
 .pl-pair img:first-child{transform:rotate(-8deg);}

@@ -1,12 +1,7 @@
-// Memories (with a photo) and not watching ahead, in Chromium and WebKit, plus the app before those tables exist.
+// Memories (how we watched it and a note; photos live on places now) and not watching ahead, in Chromium and WebKit, plus the app before those tables exist.
 const { chromium, webkit } = require('playwright'); const { world, A, B } = require('../lib/world'); const { BASE, FIXTURES, ROOT, TMDB_KEY, shots: shotsDir } = require('../lib/paths');
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const shots = shotsDir('stubs');
-const PHOTO = FIXTURES + '/photo.jpg';
-const jpegSize = buf => { // width, height from the SOF marker
-  for (let i = 2; i < buf.length;) { if (buf[i] !== 0xFF) return null; const mk = buf[i + 1], len = buf.readUInt16BE(i + 2); if (mk >= 0xC0 && mk <= 0xC2) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)]; i += 2 + len; }
-  return null;
-};
 (async () => {
   let fails = 0;
   for (const [ename, eng] of [['chromium', chromium], ['webkit', webkit]]) {
@@ -29,18 +24,13 @@ const jpegSize = buf => { // width, height from the SOF marker
     ok(await pa.$eval('#m-note', e => e.value).then(v => v.startsWith('You cried')), 'typing survives picking How');
     ok(await pa.$('#m-place') === null, 'no Where field');
     await pa.fill('#m-note', 'You cried at the bar scene. I did too.');
-    await pa.setInputFiles('#m-file', PHOTO); await wait(1500);
-    ok(await pa.$eval('.mem-photo .polaroid img', e => e.complete && e.naturalWidth > 0), 'the photo previews');
-    ok(await pa.$eval('#m-note', e => e.value).then(v => v.startsWith('You cried')), 'the note survives the preview');
+    ok(await pa.$('#m-file') === null && await pa.$('#m-form .polaroid') === null, 'no photo on a film: photos are for places');
     await pa.evaluate(() => document.querySelector('#m-form').scrollIntoView({ block: 'center' })); await wait(150);
     await pa.screenshot({ path: shots + ename + '-form.png' });
     await pa.click('#m-save'); await wait(1200);
     const row = m.db.memories.find(x => x.kind === 'film' && x.item_id === '666277');
     ok(row && row.place == null && row.how === 'cinema' && row.note.startsWith('You cried') && row.updated_by === A, 'the stub is saved: ' + JSON.stringify(row && { ...row, photo: !!row.photo }));
-    ok(row && /^film\/666277\/[0-9a-f-]+\.jpg$/.test(row.photo) && m.files.has('stubs/' + row.photo), 'the photo is in the stubs bucket');
-    const f = row && m.files.get('stubs/' + row.photo), size = f && jpegSize(f.bytes);
-    ok(f && f.type === 'image/jpeg' && size && Math.max(...size) === 1600 && size[0] / size[1] === 4 / 3, 'shrunk to 1600px, same shape: ' + (size && size.join('x')) + ' ' + (f && f.bytes.length) + ' bytes');
-    ok(await pa.$eval('.mem .polaroid img', e => e.complete && e.naturalWidth > 0), 'the polaroid shows');
+    ok(row && row.photo == null && m.files.size === 0, 'no photo saved with it');
     ok(await pa.$eval('.mem', e => !e.textContent.includes('Where') && e.textContent.includes('You cried') && e.textContent.includes('Cinema') && e.textContent.includes('Added by Sakr')), 'the card reads right');
     await pa.evaluate(() => document.querySelector('.mem').scrollIntoView({ block: 'center' })); await wait(300);
     await pa.screenshot({ path: shots + ename + '-card.png' });
@@ -54,19 +44,15 @@ const jpegSize = buf => { // width, height from the SOF marker
     await pb.reload({ waitUntil: 'networkidle' }); await wait(800);
     ok(await pb.$('a.ticket.fresh[href="#/film/666277"]') !== null, 'her Past Lives card has a dot');
     await pb.goto(BASE + '#/film/666277', { waitUntil: 'networkidle' }); await wait(1200);
-    ok(await pb.$eval('.mem .polaroid img', e => e.complete && e.naturalWidth > 0 && e.src.includes('/object/sign/stubs/')), 'she sees the photo through a signed link');
-    // she edits: a new place, and takes the photo off
+    ok(await pb.$eval('.mem', e => e.textContent.includes('You cried')), 'she sees it');
+    // she edits it
     await pb.click('#m-edit'); await wait(300);
     ok(await pb.$eval('#m-note', e => e.value.startsWith('You cried')) && await pb.$eval('[data-how="cinema"]', e => e.getAttribute('aria-pressed') === 'true'), 'the form starts from what is there');
-    await pb.fill('#m-note', 'We both cried.'); await pb.click('#m-unphoto'); await wait(200);
+    await pb.fill('#m-note', 'We both cried.');
     await pb.click('#m-save'); await wait(900);
     const row2 = m.db.memories.find(x => x.item_id === '666277');
     ok(row2.note === 'We both cried.' && row2.how === 'cinema' && row2.photo === null && row2.updated_by === B, 'her change is saved');
-    ok(!m.files.has('stubs/' + row.photo), 'the old photo is deleted from the bucket');
     ok(await pb.$eval('.mem', e => e.textContent.includes('Added by Lina') && !e.querySelector('.polaroid')), 'and the card follows');
-    // a new photo again, then cancel leaves it as it was
-    await pb.click('#m-edit'); await wait(200); await pb.setInputFiles('#m-file', PHOTO); await wait(1200); await pb.click('#m-cancel'); await wait(300);
-    ok(m.db.memories.find(x => x.item_id === '666277').photo === null && m.files.size === 0, 'cancel uploads nothing');
     // Us: the timeline
     await pb.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(800);
     ok(await pb.$$eval('.tl li', x => x.length) === 1 && await pb.$eval('.tl', e => e.textContent.includes('Past Lives') && e.textContent.includes('Cinema') && e.textContent.includes('We both cried.')), 'the stub is on Us');
@@ -78,22 +64,6 @@ const jpegSize = buf => { // width, height from the SOF marker
     ok(await pb.$('.ask-ov') !== null, 'delete asks first');
     await pb.click('.ask-ov [data-a="yes"]'); await wait(700);
     ok(!m.db.memories.some(x => x.item_id === '666277') && await pb.$('#m-add') !== null, 'deleted');
-
-    // a photo, then the film goes: the photo goes too
-    await pa.goto(BASE + '#/film/843', { waitUntil: 'networkidle' }); await wait(700);
-    await pa.click('#m-add'); await wait(200); await pa.setInputFiles('#m-file', PHOTO); await wait(1200); await pa.click('#m-save'); await wait(1000);
-    ok(m.files.size === 1, 'a photo-only stub saves');
-    await pa.click('#f-del'); await wait(300); await pa.click('.ask-ov [data-a="yes"]'); await wait(900);
-    ok(m.files.size === 0, 'removing the film removes its photo');
-
-    // storage down: says so, keeps the form
-    await pa.goto(BASE + '#/film/19913', { waitUntil: 'networkidle' }); await wait(700);
-    await pa.click('#m-add'); await wait(200); await pa.fill('#m-note', 'Home');
-    await pa.setInputFiles('#m-file', PHOTO); await wait(1200);
-    m.storageDown = true; await pa.click('#m-save'); await wait(900); m.storageDown = false;
-    ok(await pa.$('#m-form') !== null && await pa.$eval('#m-note', e => e.value) === 'Home', 'a failed upload keeps the form');
-    ok(await pa.$eval('#toast', e => e.textContent.startsWith('Could not save')), 'and says so: ' + await pa.$eval('#toast', e => e.textContent));
-    ok(!m.db.memories.some(x => x.item_id === '19913'), 'nothing half-saved');
 
     // ---- shows: watching ahead (shared place is S2 E5)
     await pb.goto(BASE + '#/show/1396', { waitUntil: 'networkidle' }); await wait(800);
@@ -114,6 +84,8 @@ const jpegSize = buf => { // width, height from the SOF marker
     const rv = m.db.show_reviews.find(x => x.user_id === B && x.tmdb_id === 1396);
     ok(rv && rv.season === 2 && rv.episode === 7, 'her review remembers S2 E7: ' + JSON.stringify(rv && [rv.season, rv.episode]));
 
+    /* he has rated it too, so hers is not face down (blind ratings) */
+    m.db.show_reviews.push({ tmdb_id: 1396, user_id: A, user_name: 'Sakr', stars: 4, review: null, updated_at: new Date().toISOString() });
     await pa.goto(BASE + '#/show/1396', { waitUntil: 'networkidle' }); await pa.reload({ waitUntil: 'networkidle' }); await wait(900);
     ok(await pa.$eval('.ahead', e => e.textContent.includes('Lina is 2 episodes ahead (S2 E7)')), 'he is told she is ahead');
     ok(await pa.$(`.review[data-ru="${B}"] .spoiler`) !== null, 'her review is blurred for him');

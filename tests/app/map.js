@@ -1,7 +1,11 @@
 // The Map tab: search and tap a place, save it with a date and a note, the other one sees it, edit, another visit,
 // delete with Undo, a link straight to a place, no key, no connection, no table yet, dark mode, hostile text, small phones.
 // Google Maps is the stand-in in tests/lib/fake-google-maps.js.
-const { chromium, webkit } = require('playwright'); const { world, A, B } = require('../lib/world'); const { BASE, shots: shotsDir } = require('../lib/paths');
+const { chromium, webkit } = require('playwright'); const { world, A, B } = require('../lib/world'); const { BASE, FIXTURES, shots: shotsDir } = require('../lib/paths');
+const jpegSize = buf => { // width, height from the SOF marker
+  for (let i = 2; i < buf.length;) { if (buf[i] !== 0xFF) return null; const mk = buf[i + 1], len = buf.readUInt16BE(i + 2); if (mk >= 0xC0 && mk <= 0xC2) return [buf.readUInt16BE(i + 7), buf.readUInt16BE(i + 5)]; i += 2 + len; }
+  return null;
+};
 const wait = ms => new Promise(r => setTimeout(r, ms));
 const shots = shotsDir('map');
 /* tap a place on the map, as you would in Google Maps: bring it into view first */
@@ -158,6 +162,77 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       await p.evaluate(() => window.dispatchEvent(new Event('focus'))); await wait(600);
       ok(await p.$eval('[data-pltab="been"]', e => e.classList.contains('on')), 'but once you pick Been, it stays');
       await p.ctx.close();
+    }
+
+    // ---- a photo for each visit: a polaroid on the card, the other visits' stacked behind, a thumbnail in the list
+    {
+      const m = world(); m.seedPlaces();
+      const pa = await open(m, A, '#/map');
+      await pa.click('[data-place="pl-1"]'); await wait(500);
+      ok(await pa.$('#map-card .pl-stack') === null, 'photo: a visit without one has no polaroid');
+      await pa.click('[data-pl="edit"]'); await wait(300);
+      ok(await pa.$('.pl-photo:not([hidden]) #pl-file') !== null, 'photo: editing a visit offers one');
+      await pa.fill('#pl-note', 'Two teas, then a third.');
+      await pa.setInputFiles('#pl-file', FIXTURES + '/photo.jpg'); await wait(1500);
+      ok(await pa.$eval('.pl-photo .polaroid img', e => e.complete && e.naturalWidth > 0), 'photo: it previews in the form');
+      ok(await pa.$eval('#pl-note', e => e.value) === 'Two teas, then a third.', 'photo: what was typed stays');
+      await pa.click('[data-plkind="want"]'); await wait(150);
+      ok(await pa.$eval('.pl-photo', e => e.hidden), 'photo: none for a place we only want to go to');
+      await pa.click('[data-plkind="been"]'); await wait(150);
+      await pa.click('#pl-save'); await wait(1500);
+      const r1 = m.db.places.find(x => x.id === 'pl-1');
+      ok(r1 && /^places\/pl-1\/[0-9a-f-]+\.jpg$/.test(r1.photo) && m.files.has('stubs/' + r1.photo) && r1.note === 'Two teas, then a third.', 'photo: saved with the visit, in the private folder ' + (r1 && r1.photo));
+      const f1 = r1 && m.files.get('stubs/' + r1.photo), size = f1 && jpegSize(f1.bytes);
+      ok(f1 && f1.type === 'image/jpeg' && size && Math.max(...size) === 1600, 'photo: shrunk to 1600 px ' + (size && size.join('x')));
+      ok(await pa.$eval('#map-card .pl-stack .polaroid:not(.behind) img', e => e.complete && e.naturalWidth > 0), 'photo: the card shows it as a polaroid');
+      ok(await pa.$eval('[data-place="pl-1"] .pl-pic img', e => e.complete && e.naturalWidth > 0), 'photo: and the list shows a little one');
+      await pa.screenshot({ path: shots + ename + '-photo-card.png' });
+      await pa.click('#map-card .pl-stack .polaroid:not(.behind) img'); await wait(400);
+      ok(await pa.$eval('.photo-ov img', e => e.complete && e.naturalWidth > 0).catch(() => false), 'photo: a tap opens it big');
+      await pa.keyboard.press('Escape'); await wait(400);
+      ok(await pa.$('.photo-ov') === null, 'photo: Escape closes it');
+      // she sees it, through a signed link
+      const pb = await open(m, B, '#/map');
+      await pb.click('[data-place="pl-1"]'); await wait(900);
+      ok(await pb.$eval('#map-card .pl-stack img', e => e.complete && e.naturalWidth > 0 && e.src.includes('/object/sign/stubs/')).catch(() => false), 'photo: she sees it through a signed link');
+      await pb.ctx.close();
+      // the other visit gets one too (a see-through PNG, which turns white, not black): they stack
+      await pa.click('[data-place="pl-2"]'); await wait(400); await pa.click('[data-pl="edit"]'); await wait(300);
+      await pa.setInputFiles('#pl-file', FIXTURES + '/clear.png'); await wait(1500); await pa.click('#pl-save'); await wait(1500);
+      const r2 = m.db.places.find(x => x.id === 'pl-2'), f2 = r2 && r2.photo && m.files.get('stubs/' + r2.photo);
+      const corner = f2 ? await pa.evaluate(async src => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+        const x = c.getContext('2d'); x.drawImage(im, 0, 0); const [r, g, b] = x.getImageData(3, 3, 1, 1).data; return `(${r}, ${g}, ${b})`; }, 'data:image/jpeg;base64,' + Buffer.from(f2.bytes).toString('base64')) : 'none';
+      ok(/^\((2[4-5]\d), (2[4-5]\d), (2[4-5]\d)\)$/.test(corner), 'photo: a see-through PNG gets a white background ' + corner);
+      await pa.click('[data-place="pl-1"]'); await wait(600);
+      ok(await pa.$$eval('#map-card .pl-stack .polaroid.behind', x => x.length) === 1, 'photo: the other visit peeks out behind');
+      await pa.screenshot({ path: shots + ename + '-photo-stack.png' });
+      // a swipe flips to the other visit
+      const when = () => pa.$eval('#map-card .pl-when', e => e.textContent);
+      const before = await when();
+      await pa.$eval('#map-card .pl-stack .polaroid:not(.behind) img', img => {
+        const fire = (type, x) => { const e = new Event(type, { bubbles: true }); Object.defineProperty(e, type === 'touchstart' ? 'touches' : 'changedTouches', { value: [{ clientX: x, clientY: 10 }] }); img.dispatchEvent(e); };
+        fire('touchstart', 200); fire('touchend', 110);
+      }); await wait(500);
+      ok(await when() !== before && await pa.$('.photo-ov') === null, `photo: a swipe flips to the other visit (${before} → ${await when()})`);
+      // taking a photo off deletes it; changing your mind uploads nothing
+      await pa.click('[data-pl="edit"]'); await wait(300); await pa.click('#pl-unphoto'); await wait(150); await pa.click('#pl-save'); await wait(1200);
+      const gone = m.db.places.find(x => x.id === 'pl-2');
+      ok(gone.photo === null && !m.files.has('stubs/' + r2.photo), 'photo: removing it deletes it');
+      const n = m.files.size;
+      await pa.click('[data-pl="edit"]'); await wait(300); await pa.setInputFiles('#pl-file', FIXTURES + '/photo.jpg'); await wait(1200); await pa.click('.pl-form .pl-acts [data-pl="cancel"]'); await wait(300);
+      ok(m.files.size === n, 'photo: cancel uploads nothing');
+      // storage down: says so, keeps the form
+      await pa.click('[data-pl="edit"]'); await wait(300); await pa.setInputFiles('#pl-file', FIXTURES + '/photo.jpg'); await wait(1200);
+      m.storageDown = true; await pa.click('#pl-save'); await wait(900); m.storageDown = false;
+      ok(await pa.$('.pl-form') !== null && (await pa.textContent('#toast')).startsWith('Could not save'), 'photo: a failed upload keeps the form and says so');
+      await pa.click('.pl-form .pl-acts [data-pl="cancel"]'); await wait(300);
+      // the visit goes: its photo goes once Undo has passed
+      await pa.click('[data-place="pl-1"]'); await wait(400); await pa.click('[data-pl="del"]'); await wait(1000);
+      ok(m.files.has('stubs/' + r1.photo), 'photo: kept while Undo is still possible');
+      await wait(7000);
+      ok(!m.files.has('stubs/' + r1.photo) && !m.db.places.some(x => x.id === 'pl-1'), 'photo: deleted with the visit after that');
+      ok(!pa.errors.length, 'photo: no page errors ' + pa.errors.join(' | '));
+      await pa.ctx.close();
     }
 
     // ---- seeded places: fit, a link to one, years, keyboard, dark, small phones

@@ -10,14 +10,15 @@ const cut = (s: unknown, n = 90) => { const t = String(s || '').replace(/\s+/g, 
 const stars = (v: unknown) => (Math.round(Number(v) * 2) / 2).toFixed(1).replace(/\.0$/, '') + '★';
 
 /* what happened, in one line. Returns null when there is nothing worth a notification.
-   With `spoiler`, the words are left out: they were written further into a show than the reader has watched. */
-export function message(ev: any, nameOf: (user: string) => string, titleOf: (kind: string, id: string) => string, spoiler = false) {
+   With `spoiler`, the words are left out: they were written further into a show than the reader has watched.
+   With `blind`, the stars and words are left out too: the reader has not rated it yet, and sees theirs after they do. */
+export function message(ev: any, nameOf: (user: string) => string, titleOf: (kind: string, id: string) => string, spoiler = false, blind = false) {
   const { table, op, record: r, old } = ev || {};
   if (!r) return null;
   let actor: string, kind: string, id: string, body: string, to: string | null = null;
   if (table === 'review_replies') {
     actor = r.user_id; kind = r.kind; id = r.item_id;
-    body = spoiler ? `${nameOf(actor)} replied on ${titleOf(kind, id)} (may spoil)` : `${nameOf(actor)} replied on ${titleOf(kind, id)}: “${cut(r.body)}”`;
+    body = blind ? `${nameOf(actor)} replied on ${titleOf(kind, id)}` : spoiler ? `${nameOf(actor)} replied on ${titleOf(kind, id)} (may spoil)` : `${nameOf(actor)} replied on ${titleOf(kind, id)}: “${cut(r.body)}”`;
   } else if (table === 'review_reactions') {
     if (op === 'UPDATE' && old && old.emoji === r.emoji) return null;
     actor = r.user_id; kind = r.kind; id = r.item_id; to = r.review_user;
@@ -27,7 +28,8 @@ export function message(ev: any, nameOf: (user: string) => string, titleOf: (kin
     const wordsNew = !!r.review && (!old || old.review !== r.review), starsNew = r.stars != null && (!old || Number(old.stars) !== Number(r.stars));
     if (!wordsNew && !starsNew) return null;
     const where = r.season != null ? ` (S${r.season} E${r.episode})` : '';
-    body = wordsNew && spoiler ? `${nameOf(actor)} reviewed ${titleOf(kind, id)}${where}, may spoil`
+    body = blind ? `${nameOf(actor)} ${wordsNew ? 'reviewed' : 'rated'} ${titleOf(kind, id)}`
+      : wordsNew && spoiler ? `${nameOf(actor)} reviewed ${titleOf(kind, id)}${where}, may spoil`
       : wordsNew ? `${nameOf(actor)} reviewed ${titleOf(kind, id)}${r.stars != null ? ` · ${stars(r.stars)}` : ''}: “${cut(r.review)}”`
       : `${nameOf(actor)} rated ${titleOf(kind, id)} ${stars(r.stars)}`;
   } else if (table === 'movies' || table === 'shows' || table === 'books') {

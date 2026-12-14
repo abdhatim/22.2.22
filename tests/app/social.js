@@ -119,6 +119,42 @@ const shots = shotsDir('social');
     await pa2.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(1400);
     ok(await pa2.$('.greet') === null, 'no notes for me, no greeting for me');
 
+    // blind ratings: her stars and words stay face down until I rate it too
+    const m3 = world();
+    m3.db.reviews.find(q => q.tmdb_id === 843 && q.user_id === A).review = 'The bus scene. That is all.';
+    const pv = await m3.page(b, A, { viewport: { width: 320, height: 700 } });
+    await pv.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(900);
+    const stub = 'a.ticket[href$="/120467"]';
+    ok(await pv.$eval(stub, e => !!e.querySelector('.stars.unrated') && !e.querySelector('[aria-label$="out of 5"]')), 'blind: the list does not show her stars before I rate it');
+    ok(await pv.$eval('a.ticket[href$="/666277"]', e => !!e.querySelector('[aria-label="4.3 out of 5"], [aria-label="4.5 out of 5"], [aria-label="4 out of 5"]')), 'once we both rated, the list shows our stars');
+    await pv.goto(BASE + '#/film/120467', { waitUntil: 'networkidle' }); await wait(900);
+    const herCard = `.review[data-ru="${B}"]`;
+    ok(await pv.$(`${herCard}.sealed`) !== null, 'blind: her review lies face down');
+    ok(await pv.$eval(herCard, e => e.textContent.includes('Hidden until you rate it.') && !e.querySelector('[aria-label$="out of 5"]') && !e.querySelector('[data-like], [data-reply]')), 'no stars, no reactions, no replies on it');
+    await pv.$eval(herCard, e => e.scrollIntoView({ block: 'center' })); await wait(200);
+    await pv.screenshot({ path: shots + ename + '-blind.png' });
+    ok(await pv.$eval(herCard, e => e.scrollWidth <= e.clientWidth + 1 && e.getBoundingClientRect().right <= innerWidth), 'the hidden card fits at 320 px');
+    await pv.focus('#r-stars'); for (let i = 0; i < 8; i++) await pv.keyboard.press('ArrowRight');
+    await pv.click('#r-save'); await wait(700);
+    ok(m3.db.reviews.some(q => q.tmdb_id === 120467 && q.user_id === A && q.stars === 4), 'I rate it 4');
+    ok(await pv.$(`${herCard}.unveil:not(.sealed) [aria-label="5 out of 5"]`) !== null, 'and hers turns over: 5 stars');
+    await wait(700);
+    await pv.screenshot({ path: shots + ename + '-blind-open.png' });
+    await pv.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700);
+    ok(await pv.$eval(stub, e => !!e.querySelector('[aria-label="4.5 out of 5"]')), 'and the list shows our stars now');
+    // her side: my words on a film she has not rated, and she looks anyway
+    const pw = await m3.page(b, B, { viewport: { width: 390, height: 844 }, mode: 'evening' });
+    await pw.goto(BASE + '#/film/843', { waitUntil: 'networkidle' }); await wait(900);
+    ok(await pw.$eval(`.review[data-ru="${A}"]`, e => e.classList.contains('sealed') && !e.textContent.includes('bus scene')), 'blind for her too: my words are not on the page');
+    await pw.$eval(`.review[data-ru="${A}"]`, e => e.scrollIntoView({ block: 'center' })); await wait(200);
+    await pw.screenshot({ path: shots + ename + '-blind-dark.png' });
+    await pw.click('[data-peek]'); await wait(400);
+    ok(await pw.$eval(`.review[data-ru="${A}"]`, e => !e.classList.contains('sealed') && e.textContent.includes('bus scene') && !!e.querySelector('[aria-label="5 out of 5"]')), 'Show anyway turns it over without rating');
+    ok(!m3.db.reviews.some(q => q.tmdb_id === 843 && q.user_id === B), 'and saves nothing');
+    const pn = await m3.page(b, A, { viewport: { width: 390, height: 844 } });
+    await pn.goto(BASE + '#/film/666277', { waitUntil: 'networkidle' }); await wait(900);
+    ok(await pn.$(`${herCard}.sealed`) === null && await pn.$(`${herCard} [aria-label="4 out of 5"]`) !== null, 'where I already rated, hers shows as before');
+
     // before the reactions migration has run: nothing new shows, nothing breaks
     const m2 = world(); m2.noV4 = true;
     const po = await m2.page(b, B, { viewport: { width: 390, height: 844 } });
@@ -127,7 +163,7 @@ const shots = shotsDir('social');
     await po.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(500);
     ok(await po.$('.notes-for') === null, 'and no notes section');
 
-    const errs = [pa, pb, pb2, pb3, pa2, pd, po].flatMap(p => p.errors);
+    const errs = [pa, pb, pb2, pb3, pa2, pd, po, pv, pw, pn].flatMap(p => p.errors);
     ok(!errs.length, 'no page errors ' + errs.join(' | '));
     console.log(ename); res.forEach(l => console.log(l));
     await b.close();

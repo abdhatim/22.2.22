@@ -39,6 +39,16 @@ m = message({ table: 'show_reviews', op: 'INSERT', record: { tmdb_id: 1396, user
 ok(m && m.body === 'Noor rated Past Lives 5★', 'stars alone are no spoiler', m);
 m = message({ table: 'review_replies', op: 'INSERT', record: { user_id: B, kind: 'show', item_id: '1396', review_user: A, body: 'the twins!!' } }, nameOf, titleOf, true);
 ok(m && m.body === 'Noor replied on Past Lives (may spoil)' && !m.body.includes('twins'), 'a spoiling reply leaves its words out', m);
+// blind ratings: until the reader has rated it, no stars and no words
+m = message({ table: 'reviews', op: 'INSERT', record: { tmdb_id: 843, user_id: B, stars: 4.5, review: 'So pretty' } }, nameOf, titleOf, false, true);
+ok(m && m.body === 'Noor reviewed Past Lives' && !m.body.includes('★') && !m.body.includes('pretty'), 'blind: a review says only that she reviewed it', m);
+m = message({ table: 'book_reviews', op: 'UPDATE', record: { book_id: 'OL1W', user_id: B, stars: 3, review: null }, old: { stars: null, review: null } }, nameOf, titleOf, false, true);
+ok(m && m.body === 'Noor rated Past Lives', 'blind: stars alone say only that she rated it', m);
+m = message({ table: 'show_reviews', op: 'INSERT', record: { tmdb_id: 1, user_id: B, stars: 2, review: 'meh', season: 1, episode: 3 } }, nameOf, titleOf, true, true);
+ok(m && m.body === 'Noor reviewed Past Lives', 'blind and spoiler together: still nothing given away', m);
+m = message({ table: 'review_replies', op: 'INSERT', record: { user_id: B, kind: 'film', item_id: '843', review_user: B, body: 'and the ending!' } }, nameOf, titleOf, false, true);
+ok(m && m.body === 'Noor replied on Past Lives', 'blind: a reply leaves its words out', m);
+ok(message({ table: 'reviews', op: 'UPDATE', record: { tmdb_id: 1, user_id: B, stars: 4, review: 'Same' }, old: { stars: 4, review: 'Same' } }, nameOf, titleOf, false, true) === null, 'blind: nothing changed is still nothing');
 const show = { status: 'watching', season: 2, episode: 5 };
 ok(spoils(show, { season: 2, episode: 7 }, null) === true, 'written at S2 E7, reader at S2 E5: spoils');
 ok(spoils(show, { season: 2, episode: 7 }, { season: 2, episode: 7 }) === false, 'reader went on alone to S2 E7: fine');

@@ -63,6 +63,8 @@ const XSS = '<img src=x onerror="window.__pwned=1">';
     await pa.screenshot({ path: shots + ename + '-arabic.png' });
 
     // ---- offline: react, reply and keep a memory note, then come back
+    /* I have rated it too, so hers is not face down (blind ratings) */
+    m.db.reviews.push({ tmdb_id: 120467, user_id: A, user_name: 'Sakr', stars: 4, review: null, updated_at: new Date().toISOString() });
     await pa.goto(BASE + '#/film/120467', { waitUntil: 'networkidle' }); await pa.reload({ waitUntil: 'networkidle' }); await wait(900);
     if (await pa.$('.greet')) { await pa.click('.greet'); await wait(600); }
     m.down = true; await pa.context().setOffline(true);
@@ -78,20 +80,6 @@ const XSS = '<img src=x onerror="window.__pwned=1">';
     ok(m.db.review_reactions.some(x => x.user_id === A && x.item_id === '120467'), 'back online: the like is saved');
     ok(m.db.review_replies.some(x => x.body === 'sent offline'), 'back online: the reply is saved');
     ok(m.db.memories.some(x => x.item_id === '120467' && x.note === 'offline note' && x.how === 'home'), 'back online: the memory is saved');
-    // a photo offline says so
-    m.down = true; await pa.context().setOffline(true);
-    await pa.click('#m-edit'); await wait(150); await pa.setInputFiles('#m-file', FIXTURES + '/photo.jpg'); await wait(1200); await pa.click('#m-save'); await wait(900);
-    ok(await pa.$('#m-form') !== null && await pa.$eval('#toast', e => e.textContent.startsWith('Could not save')), 'offline photo: says so, keeps the form: ' + await pa.$eval('#toast', e => e.textContent));
-    await pa.context().setOffline(false); m.down = false; await pa.click('#m-cancel'); await wait(300);
-
-    // ---- a see-through PNG saves with a white background
-    await pa.click('#m-edit'); await wait(150); await pa.setInputFiles('#m-file', FIXTURES + '/clear.png'); await wait(1200); await pa.click('#m-save'); await wait(1200);
-    const mem = m.db.memories.find(x => x.item_id === '120467');
-    const f = mem && mem.photo && m.files.get('stubs/' + mem.photo);
-    /* read the saved photo's corner pixel in the page: the browser decodes the JPEG */
-    const corner = f ? await pa.evaluate(async src => { const im = new Image(); im.src = src; await im.decode(); const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
-      const x = c.getContext('2d'); x.drawImage(im, 0, 0); const [r, g, b] = x.getImageData(3, 3, 1, 1).data; return `(${r}, ${g}, ${b})`; }, 'data:image/jpeg;base64,' + Buffer.from(f.bytes).toString('base64')) : 'none';
-    ok(f && f.type === 'image/jpeg' && /^\((2[4-5]\d), (2[4-5]\d), (2[4-5]\d)\)$/.test(corner), 'a see-through PNG gets a white background: ' + corner);
 
     // ---- a slow greeting never blocks the app
     m.slow = 6500;
@@ -152,14 +140,6 @@ const XSS = '<img src=x onerror="window.__pwned=1">';
     await pa.mouse.click(bx.x + 20, bx.y + 5); await wait(100); await pa.mouse.click(bx.x + 20, bx.y + 5); await wait(400);
     ok(m.db.review_reactions.length === before, 'double-tapping my own review does nothing');
 
-    // ---- the photo opens full screen
-    await pa.goto(BASE + '#/film/120467', { waitUntil: 'networkidle' }); await wait(900);
-    await pa.$eval('.mem .polaroid img', e => e.scrollIntoView({ block: 'center' })); await pa.click('.mem .polaroid img'); await wait(400);
-    ok(await pa.$('.photo-ov img') !== null && await pa.$eval('.photo-ov img', e => e.complete && e.naturalWidth > 0), 'tapping the photo opens it big');
-    ok(await pa.evaluate(() => getComputedStyle(document.body).overflow === 'hidden'), 'the page behind does not scroll');
-    await pa.screenshot({ path: shots + ename + '-photo.png' });
-    await pa.keyboard.press('Escape'); await wait(400);
-    ok(await pa.$('.photo-ov') === null && await pa.evaluate(() => getComputedStyle(document.body).overflow !== 'hidden'), 'Escape closes it');
     // ---- a long note still fits, and the button is reachable
     await pb.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(500);
     for (const g of m.db.greetings) g.shown_at = new Date().toISOString();

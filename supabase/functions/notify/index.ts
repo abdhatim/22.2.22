@@ -13,6 +13,7 @@ import { KIND, message, posOf, spoils } from './message.ts';
 
 const TABLE_OF: Record<string, string> = { film: 'movies', show: 'shows', book: 'books' };
 const KEY_OF: Record<string, string> = { film: 'tmdb_id', show: 'tmdb_id', book: 'book_id' };
+const REVIEWS_OF: Record<string, string> = { film: 'reviews', show: 'show_reviews', book: 'book_reviews' };
 
 declare const Deno: any;
 
@@ -61,11 +62,17 @@ Deno.serve(async (req: Request) => {
   const payloads = new Map<string, string>();
   const payloadFor = async (uid: string) => {
     if (!payloads.has(uid)) {
-      let m = msg;
+      let m = msg, spoiler = false, blind = false;
       if (show) {
         const own = (await db.from('show_progress').select('season,episode').eq('tmdb_id', id).eq('user_id', uid).maybeSingle()).data;
-        if (spoils(show, at, own)) m = message(ev, (u: string) => names.get(u) || 'Someone', () => title || 'something', true) || msg;
+        spoiler = spoils(show, at, own);
       }
+      /* blind ratings: until the reader has rated it, the notification does not give away stars or words */
+      if (kind && id != null && (ev.table === REVIEWS_OF[kind] || ev.table === 'review_replies')) {
+        const own = (await db.from(REVIEWS_OF[kind]).select('stars,review').eq(KEY_OF[kind], id).eq('user_id', uid).maybeSingle()).data;
+        blind = !own || (own.stars == null && !own.review);
+      }
+      if (spoiler || blind) m = message(ev, (u: string) => names.get(u) || 'Someone', () => title || 'something', spoiler, blind) || msg;
       payloads.set(uid, JSON.stringify({ title: '22.2.22', body: m.body, url: m.url, tag: m.tag }));
     }
     return payloads.get(uid) as string;
