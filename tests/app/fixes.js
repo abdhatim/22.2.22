@@ -225,12 +225,16 @@ const FAKE = `(() => {
         ok(big && big.art === art && big.w > r0.width * 1.3 && big.hidden, `${art}: a tap steps them forward, bigger (${big && Math.round(big.w)} px from ${Math.round(r0.width)}), while the small one waits hidden`);
         ok(await moving(him) && await moving(her) && await moving('.who.him') && await moving('.who.her'), `${art}: a tap plays the whole scene: ${him} and ${her} both move`);
         if (art !== 'sofa') ok(await d.$('.act .fx-svg') !== null, `${art}: the scene brings out what they share`);
+        const pics = await d.$$eval('.act image', l => [...new Set(l.map(e => e.getAttribute('href')))]), badPics = [];
+        for (const u of pics) { const st = await d.evaluate(async x => (await fetch(x)).status, u); if (st !== 200) badPics.push(u + ' ' + st); }
+        if (art !== 'sofa') ok(pics.length && !badPics.length, `${art}: the scene's drawings load (${pics.length}) ${badPics.join(', ')}`);
         const tap = await scene(), k = await reach();
         if (['shows', 'notes', 'travel'].includes(art)) ok(k.length && Math.min(...k) >= .7 && Math.max(...k) <= 1.6, `${art}: the arms reach without shrinking to a stub or stretching like rubber (${k.length ? Math.min(...k).toFixed(2) + '-' + Math.max(...k).toFixed(2) : 'none'})`);
         if (art === 'shows') ok(await d.evaluate(() => ['him', 'her'].every(w => document.querySelectorAll(`.act .who.${w} > .fx-glow.${w}`).length === 4)), 'shows: the TV light falls on each of them, inside their own body');
         await wait(art === 'sofa' ? 600 : 900);   // the sofa's hearts come half a second into the scene
         await d.screenshot({ path: shots + ename + `-alive-${art}.png` });
         ok(art === 'sofa' ? await d.$$eval('.hearts i', l => l.length) === 6 : (await d.$('.hearts')) === null, `${art}: ${art === 'sofa' ? 'six hearts on the sofa' : 'no hearts here'}`);
+        if (art === 'sofa') ok(await d.$$eval('.hearts i img', l => l.length === 6 && l.every(e => /art\/scene\/heart-\d\.webp$/.test(e.src))) && await d.evaluate(async () => (await Promise.all([0, 1, 2, 3].map(i => fetch(`art/scene/heart-${i}.webp`)))).every(r => r.ok)), 'sofa: the hearts are her crayon hearts, and they load');
         ok(await offStage(), `${art}: then they step back into place`);
         if (art === 'sofa') await d.waitForFunction(() => !document.querySelector('.hearts'), null, { timeout: 5000 }).catch(() => {});
         await tapAt(.75, true);

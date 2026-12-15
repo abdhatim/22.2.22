@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 sys.path.insert(0, os.path.dirname(__file__))
-from beret import crayon  # noqa: E402  the same waxy grain and rough edge as the berets
+from wax import scribble, hand  # noqa: E402  her crayon, as the berets
 
 SRC = 'art/source/couple.jpg'
 OUT = 'art/source/couple-travel.jpg'
@@ -37,9 +37,10 @@ def item(draw_fn, u, size, angle, S=4):
     box = lambda x0, y0, x1, y1: [P(x0, y0), P(x1, y1)]
     k = lambda v: max(1, int(v * u * S))
     draw_fn(d, P, box, k)
+    lay = scribble(lay, np.random.default_rng(int(u * 10 + angle)), S)   # coloured in with her crayon (wax.py), then turned
     lay = lay.rotate(angle, resample=Image.BICUBIC, expand=True)
     lay = lay.resize((lay.width // S, lay.height // S), Image.LANCZOS)
-    return crayon(lay)
+    return hand(lay, 1, int(u * 10 + angle))
 
 
 def binoculars(d, P, box, k):

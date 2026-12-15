@@ -4,8 +4,13 @@ A film-maker's beret: a soft disc tipped hard to one side, flopping over the sid
 with a rolled rim on the head, creases where it bends, and the little stalk on top. The leaves come off.
 Hers is maroon. His is mustard: it sits between her orange and his green, and with maroon it makes the app's own pair of colours.
 Needs Pillow and numpy."""
+import os
+import sys
 import numpy as np
 from PIL import Image, ImageDraw, ImageFilter
+
+sys.path.insert(0, os.path.dirname(__file__))
+from wax import scribble, hand  # noqa: E402  her crayon
 
 SRC = 'art/source/couple.jpg'
 OUT = 'art/source/couple-beret.jpg'
@@ -42,19 +47,6 @@ def spline(pts, closed, n=16):
     return out
 
 
-def crayon(layer):
-    """rough edges and waxy grain, so it sits with her crayon"""
-    a = np.asarray(layer).astype(np.float32)
-    al = a[..., 3] / 255
-    soft = np.asarray(Image.fromarray((al * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(2.2))).astype(np.float32) / 255
-    al2 = np.clip((soft - 0.22 - rng.random(al.shape) * 0.3) / 0.22, 0, 1) * (al > 0)
-    streak = rng.random((al.shape[0] // 3 + 1, al.shape[1] // 12 + 1))
-    streak = np.asarray(Image.fromarray((streak * 255).astype(np.uint8)).resize((al.shape[1], al.shape[0]), Image.BILINEAR)).astype(np.float32) / 255
-    grain = (rng.random(al.shape) - 0.5) * 20 + (streak - 0.5) * 28
-    rgb = np.clip(a[..., :3] + grain[..., None], 0, 255)
-    return Image.fromarray(np.dstack([rgb, al2 * 255]).astype(np.uint8))
-
-
 def beret(img, cx, top, r, c, flop, S=4):
     """draws the beret on a head centred at cx, with its top at `top` and radius r; flop 1 = to the right, -1 = left"""
     W, H = img.size
@@ -73,8 +65,9 @@ def beret(img, cx, top, r, c, flop, S=4):
     x0, y0 = int((cx - 1.6 * r) * S), int((top - 0.8 * r) * S)
     x1, y1 = int((cx + 1.6 * r) * S), int((top + 0.9 * r) * S)
     piece = lay.crop((x0, y0, x1, y1))
+    piece = scribble(piece, np.random.default_rng(int(cx)), S)           # coloured in with her crayon (wax.py)
     piece = piece.resize((piece.width // S, piece.height // S), Image.LANCZOS)
-    piece = crayon(piece)
+    piece = hand(piece, 1, int(cx))
     img.alpha_composite(piece, (x0 // S, y0 // S))
     return img
 

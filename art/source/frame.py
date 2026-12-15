@@ -1,5 +1,7 @@
 """Puts every pair on one frame, so the lime and the clementine are the same size, in the same place, on every page.
 Run from the repo after cut.py:  python3 art/source/frame.py
+To redraw one outfit without moving anything else:  cut.py it, rename its two cuts to art/source/couple-<name>-fresh(-night).webp,
+then  python3 art/source/frame.py --onto <name>  (several: --onto beret,travel).
 Each drawing was cut to its own box (a beret or a camera makes the box bigger), and the page fits each box to the same space,
 so the fruit came out a different size on each tab. This finds the two of them in each art/couple-*.webp (by their colour,
 below the hats), scales the drawing so they match the smallest pair (only ever shrinking), lines up his middle and where
@@ -23,6 +25,38 @@ def measure(im):
     (l0, l1, lb), (c0, c1, cb) = found
     size = ((l1 - l0) + (c1 - c0) + ((c0 + c1) - (l0 + l1)) / 2) / 3   # his width, hers, and the space between their middles
     return size, (l0 + l1) / 2, (lb + cb) / 2
+
+def onto(names):
+    """puts fresh cuts (cut.py) of these drawings onto the frame that is already there, where their framed copies were, so
+    nothing else moves: its size, and every point measured on it, stay the same. Matches the two of them on the fresh cut
+    to the framed copy, then nudges it by a pixel or so until their outlines lie exactly on the old ones."""
+    for n in names:
+        old = Image.open(f'art/couple-{n}.webp').convert('RGBA'); W, H = old.size
+        fresh_day = Image.open(f'art/source/couple-{n}-fresh.webp').convert('RGBA')
+        fresh_night = Image.open(f'art/source/couple-{n}-fresh-night.webp').convert('RGBA')
+        (so, xo, yo), (sf, xf, yf) = measure(old), measure(fresh_day)
+        fruit = lambda im: (lambda a: ((a[..., 1] > a[..., 0] + 15) & (a[..., 1] > a[..., 2] + 25) | (a[..., 0] > a[..., 1] + 60) & (a[..., 0] > a[..., 2] + 90)) & (a[..., 3] > 128))(np.asarray(im).astype(int))
+        target = fruit(old)
+        best = None
+        for ds in np.linspace(-.006, .006, 7):
+            sc = so / sf * (1 + ds)
+            small = fresh_day.resize((round(fresh_day.width * sc), round(fresh_day.height * sc)), Image.LANCZOS)
+            for dx in range(-3, 4):
+                for dy in range(-3, 4):
+                    x, y = round(xo - xf * sc) + dx, round(yo - yf * sc) + dy
+                    c = Image.new('RGBA', (W, H), (0, 0, 0, 0)); c.alpha_composite(small, (x, y)) if x >= 0 and y >= 0 else c.paste(small, (x, y), small)
+                    miss = (fruit(c) ^ target).sum()
+                    if best is None or miss < best[0]: best = (miss, sc, x, y)
+        miss, sc, x, y = best
+        for im, fn in ((fresh_day, f'couple-{n}'), (fresh_night, f'couple-{n}-night')):
+            small = im.resize((round(im.width * sc), round(im.height * sc)), Image.LANCZOS)
+            c = Image.new('RGBA', (W, H), (0, 0, 0, 0)); c.paste(small, (x, y), small)
+            c.save(f'art/{fn}.webp', quality=88, method=6)
+        print(f'{n:10} onto the frame: x{sc:.4f} at {x},{y}; {miss} pixels of fruit off the old outline ({100 * miss / target.sum():.2f}%)')
+
+
+if len(sys.argv) > 2 and sys.argv[1] == '--onto':
+    onto(sys.argv[2].split(',')); sys.exit(0)
 
 OWN = {'sofa'}   # sofa.py draws round the framed plain pair, past the frame: it is not put on the frame again
 names = sorted(n for n in (re.match(r'art/couple-(.+)\.webp', f).group(1) for f in glob.glob('art/couple-*.webp') if not f.endswith('-night.webp')) if n not in OWN)

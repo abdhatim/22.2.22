@@ -2,10 +2,10 @@
 Run from the repo, after frame.py:  python3 art/source/sofa.py
 No cut.py here: it draws the sofa round the framed plain pair (art/couple-plain.webp) and writes art/couple-sofa.webp,
 with them exactly where they stand on every other page; only the sofa reaches past the frame. It prints where the frame
-sits in the picture, for the [data-art="sofa"] rule in style.css.
+sits in the picture, for the sofa pieces' rule in style.css.
 One picture for day and night: the sofa stays white, so their hands stay black on it.
-Overstuffed puffs with a hand-drawn wobble, a broken crayon outline, hatched shade under each cushion,
-and waxy grain with the paper showing through. Needs Pillow and numpy."""
+Overstuffed puffs with a hand-drawn wobble, a broken crayon outline, hatched shade under each cushion, all coloured in
+with her crayon strokes (wax.py), as the props are. Needs Pillow and numpy."""
 import math
 import os
 import sys
@@ -14,8 +14,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 sys.path.insert(0, os.path.dirname(__file__))
 from beret import spline  # noqa: E402
+from wax import scribble, hand, PAPER_TONE  # noqa: E402
 
-S = 2                          # drawn at twice the size, then brought down
+S = 3                          # drawn three times the size, then brought down
 OX, OY = 116, 10               # where the frame sits on the bigger canvas: the sofa reaches out past it
 FRAME = Image.open('art/couple-plain.webp').convert('RGBA')
 assert FRAME.size == (871, 454), 'run frame.py first: the pair is not on the frame this sofa was drawn round'
@@ -73,47 +74,53 @@ def hatch(d, pts_mask, box, col, side='bottom', depth=26, step=7):
             ya, yb = y0 + 4, y0 + depth * rng.uniform(.5, .9)
         d.line([(X(x), Y(ya)), (X(x - 9), Y(yb))], fill=col, width=int(S * rng.uniform(1.5, 3)))
 
-def piece(shapes, lemons_box, shade=True):
-    """fills the shapes with linen and lemons, shades them, outlines them in crayon"""
+def crayon(plan, seed, solid=False):
+    """colours a flat plan in with her crayon strokes; only round what is drawn, so it goes quicker. Solid: where the crayon
+    skipped, away from the edge, the paper's own cream fills in, so nothing behind the sofa shows through it"""
+    box = plan.getchannel('A').getbbox()
+    if not box: return plan
+    pad = 14 * S
+    box = (max(0, box[0] - pad), max(0, box[1] - pad), min(FW, box[2] + pad), min(FH, box[3] + pad))
+    part = plan.crop(box); done = scribble(part, np.random.default_rng(seed), S)
+    if solid:
+        inner = part.getchannel('A').point(lambda v: 255 if v > 0 else 0).filter(ImageFilter.MinFilter(6 * S + 1))
+        paper = Image.new('RGBA', part.size, (0, 0, 0, 0)); paper.paste(Image.new('RGBA', part.size, PAPER_TONE + (255,)), (0, 0), inner)
+        paper.alpha_composite(done); done = paper
+    lay = layer(); lay.paste(done, box[:2])
+    return lay
+
+def piece(shapes, lemons_box, seed, shade=True):
+    """fills the shapes with linen, then lemons, shade and a crayon outline over it. The linen is coloured in whole first, so no
+    gap opens round a lemon for what is behind to show through"""
     m = Image.new('L', (FW, FH), 0); dm = ImageDraw.Draw(m)
     for p, _ in shapes: dm.polygon(p, fill=255)
-    pat = Image.new('RGBA', (FW, FH), LINEN); dp = ImageDraw.Draw(pat)
+    base = layer(); base.paste(Image.new('RGBA', (FW, FH), LINEN), (0, 0), m)
+    pat = layer(); dp = ImageDraw.Draw(pat)
     if shade:
         for p, box in shapes: hatch(dp, p, box, SHADE)
     print_lemons(dp, lemons_box)
-    lay = layer(); lay.paste(pat, (0, 0), m)
-    d = ImageDraw.Draw(lay)
+    deco = layer(); deco.paste(pat, (0, 0), m)
+    d = ImageDraw.Draw(deco)
     for p, _ in shapes: crayon_line(d, p, 3.2, EDGE)
+    lay = crayon(base, seed, solid=True); lay.alpha_composite(crayon(deco, seed + 1))
     return lay
-
-def wax(lay, skips=.16, grain=26):
-    """waxy crayon: grain in the colour, streaks along the stroke, and paper showing through here and there"""
-    a = np.asarray(lay).astype(np.float32); al = a[..., 3] / 255
-    soft = np.asarray(Image.fromarray((al * 255).astype(np.uint8)).filter(ImageFilter.GaussianBlur(1.6))).astype(np.float32) / 255
-    edge = np.clip((soft - .2 - rng.random(al.shape) * .3) / .25, 0, 1) * (al > 0)
-    st = rng.random((al.shape[0] // 2 + 1, al.shape[1] // 14 + 1))
-    st = np.asarray(Image.fromarray((st * 255).astype(np.uint8)).resize((al.shape[1], al.shape[0]), Image.BILINEAR)).astype(np.float32) / 255
-    fine = rng.random(al.shape)
-    paper = ((st * .6 + fine * .4) > (1 - skips)).astype(np.float32)   # the tooth of the paper the crayon jumps over
-    alpha = edge * (1 - paper * .85)
-    rgb = np.clip(a[..., :3] + ((fine - .5) * grain + (st - .5) * grain * 1.3)[..., None], 0, 255)
-    return Image.fromarray(np.dstack([rgb, alpha * 255]).astype(np.uint8))
 
 def sofa():
     # behind them: three plump back cushions on a soft frame
     frame = [(puff(436, 318, 460, 110, .02), (-24, 208, 896, 428))]
     cushions = [(puff(x, 282, 168, 104, .045, sq=2.2), (x - 168, 178, x + 168, 386)) for x in (150, 436, 722)]
-    back = piece(frame, (-20, 200, 890, 420))
-    back.alpha_composite(piece(cushions, (0, 200, 870, 380)))
+    back = piece(frame, (-20, 200, 890, 420), 10)
+    back.alpha_composite(piece(cushions, (0, 200, 870, 380), 20))
     # in front: two fat seat cushions, round arms, oak feet
-    front = layer(); d = ImageDraw.Draw(front)
+    feet = layer(); d = ImageDraw.Draw(feet)
     for x, f in ((-24, -1), (220, -1), (652, 1), (896, 1)):
         d.polygon([(X(x - 9), Y(452)), (X(x + 9), Y(452)), (X(x + 4 + f * 6), Y(494)), (X(x - 4 + f * 6), Y(494))], fill=OAK)
         d.line([(X(x + 5), Y(456)), (X(x + 2 + f * 6), Y(490))], fill=OAK_D, width=2 * S)
-    front.alpha_composite(piece([(puff(436, 440, 470, 20, .02, sq=3), (-34, 420, 906, 460))], (0, 420, 870, 462), shade=False))
-    front.alpha_composite(piece([(puff(x, 400, 232, 64, .04, sq=2.3), (x - 232, 336, x + 232, 464)) for x in (224, 648)], (0, 336, 870, 464)))
-    front.alpha_composite(piece([(puff(x, 350, 84, 112, .05, sq=2.2), (x - 84, 238, x + 84, 462)) for x in (-22, 894)], (-110, 238, 980, 462)))
-    return wax(back.resize((CW, CH), Image.LANCZOS)), wax(front.resize((CW, CH), Image.LANCZOS))
+    front = crayon(feet, 30)
+    front.alpha_composite(piece([(puff(436, 440, 470, 20, .02, sq=3), (-34, 420, 906, 460))], (0, 420, 870, 462), 40, shade=False))
+    front.alpha_composite(piece([(puff(x, 400, 232, 64, .04, sq=2.3), (x - 232, 336, x + 232, 464)) for x in (224, 648)], (0, 336, 870, 464), 50))
+    front.alpha_composite(piece([(puff(x, 350, 84, 112, .05, sq=2.2), (x - 84, 238, x + 84, 462)) for x in (-22, 894)], (-110, 238, 980, 462), 60))
+    return hand(back.resize((CW, CH), Image.LANCZOS), 1, 70), hand(front.resize((CW, CH), Image.LANCZOS), 1, 71)
 
 
 if __name__ == '__main__':
@@ -126,5 +133,5 @@ if __name__ == '__main__':
     fx, fy = OX - x0, OY - y0          # the frame's top-left corner, in the cropped picture
     W, H = out.size
     pct = lambda v, of: f'{100 * v / of:.3f}%'
-    print(f'wrote art/couple-sofa.webp {W}x{H}; in style.css, [data-art="sofa"] .couple::before:')
+    print(f'wrote art/couple-sofa.webp {W}x{H}; in style.css, .couple .p-sofa-back,.couple .p-sofa-front (after parts.py):')
     print(f'  left:{pct(-fx, 871)};top:{pct(-fy, 454)};width:{pct(W, 871)};height:{pct(H, 454)};')

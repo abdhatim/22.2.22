@@ -3028,8 +3028,8 @@ function updateSeal() {
    Map: a map unfolds and a pin drops; he looks through the binoculars, she takes a photo and a polaroid drops out.
    Elkanaba: they sink into the sofa and lean together, hearts float up. On the profile: a hop and hearts.
    With reduced motion none of this plays (only the sofa's hearts fade in and out). */
-const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6c-.4-.3-7.4-4.6-9.2-8.9C1.4 8.4 3.3 5 6.6 5.1c2.2 0 3.9 1.4 5.4 3.4 1.6-2.1 3.3-3.5 5.6-3.4 3.3.1 5 3.6 3.6 6.8-1.9 4.2-8.8 8.4-9.2 8.7z"/></svg>';
-const HEART_INK = ['#E4572E', '#F08A24', '#8DB83A', '#E87A8C'];
+/* crayon hearts drawn by art/source/scene.py, one picture for each colour */
+const HEART_INKS = 4;
 function hearts(at, n) {
   const r = at.getBoundingClientRect(); if (!r.width) return;
   const box = document.createElement('div'); box.className = 'hearts'; box.setAttribute('aria-hidden', 'true');
@@ -3042,8 +3042,8 @@ function hearts(at, n) {
     const h = document.createElement('i');
     const spread = (big ? 90 : 34) * (room < 100 ? 1.4 : 1) * grow;
     h.style.cssText = `--dx:${Math.round((Math.random() * 2 - 1) * spread)}px;--dy:${lift(((big ? 70 : 55) + Math.random() * (big ? 70 : 30)) * grow)}px;`
-      + `--rot:${Math.round((Math.random() * 2 - 1) * 28)}deg;--s:${((big ? .8 : .7) + Math.random() * .6) * Math.min(grow, 1.8)};--d:${Math.round(i * (big ? 55 : 110) + Math.random() * 60)}ms;color:${HEART_INK[i % HEART_INK.length]}`;
-    h.innerHTML = HEART;
+      + `--rot:${Math.round((Math.random() * 2 - 1) * 28)}deg;--s:${((big ? .8 : .7) + Math.random() * .6) * Math.min(grow, 1.8)};--d:${Math.round(i * (big ? 55 : 110) + Math.random() * 60)}ms`;
+    h.innerHTML = `<img src="art/scene/heart-${i % HEART_INKS}.webp" alt="" decoding="async">`;
     box.appendChild(h);
   }
   document.body.appendChild(box);
@@ -3162,7 +3162,9 @@ function svgFx(c, inner) {
 const show = (el, a, b, ms, from = 'scale(.4)') => play(el, [{ opacity: 0, transform: from }, { opacity: 0, transform: from, offset: a },
   { opacity: 1, transform: 'scale(1.05)', offset: a + .06, easing: 'cubic-bezier(.2,.8,.3,1)' }, { opacity: 1, transform: 'none', offset: a + .1 },
   { opacity: 1, transform: 'none', offset: b }, { opacity: 0, transform: 'scale(.92)', offset: Math.min(1, b + .06) }, { opacity: 0, transform: 'scale(.92)' }], ms);
-const SPARK = (x, y, r = 16) => `<path class="spark" style="transform-origin:${x}px ${y}px" d="M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x + r} ${y}L${x + r * .28} ${y + r * .28}L${x} ${y + r}L${x - r * .28} ${y + r * .28}L${x - r} ${y}L${x - r * .28} ${y - r * .28}Z"/>`;
+/* the things a scene brings out are her crayon drawings too (art/source/scene.py), placed in the scene's units */
+const pic = (n, x, y, w, h, more = '') => `<image href="art/scene/${n}.webp" x="${x}" y="${y}" width="${w}" height="${h}" preserveAspectRatio="none" ${more}/>`;
+const SPARK = (x, y, r = 16) => pic('spark', x - r * 23 / 16, y - r * 23 / 16, r * 46 / 16, r * 46 / 16, `class="spark" style="transform-origin:${x}px ${y}px"`);
 const twinkle = (el, t, ms) => play(el, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 0, transform: 'scale(0)', offset: t },
   { opacity: 1, transform: 'scale(1.25) rotate(45deg)', offset: t + .05 }, { opacity: 1, transform: 'scale(1) rotate(90deg)', offset: t + .1 }, { opacity: 0, transform: 'scale(0) rotate(120deg)', offset: Math.min(1, t + .16) }, { opacity: 0 }], ms);
 function crumbs(c, [x, y], n, t, ms) {
@@ -3179,9 +3181,7 @@ const SCENES = {
     const T = 3900, q = s => c.querySelector(s), bh = q('.p-beret-him'), bs = q('.p-beret-her');
     /* the clapperboard snaps: action */
     const s = svgFx(c, above(`<g class="clap" style="transform-origin:455px 190px">
-      <rect x="398" y="150" width="114" height="80" rx="5" fill="#2b2622"/><path d="M408 172h94M408 192h94M408 212h60" stroke="#efe6d6" stroke-width="4" stroke-linecap="round" opacity=".8"/>
-      <g class="clap-top" style="transform-origin:398px 148px"><rect x="396" y="126" width="118" height="22" rx="4" fill="#2b2622"/>
-      <path d="M410 128l14 18M436 128l14 18M462 128l14 18M488 128l14 18" stroke="#efe6d6" stroke-width="8"/></g>
+      ${pic('clap', 391, 143, 128, 94)}<g class="clap-top" style="transform-origin:400px 148px">${pic('clap-top', 389, 119, 132, 40)}</g>
       <path class="snap" d="M386 120l-16-14M455 104v-20M524 120l16-14" stroke="#e8b04a" stroke-width="5" stroke-linecap="round" opacity="0"/></g>`, 178));
     show(s.querySelector('.clap'), 0, .3, T, 'translateY(30px) scale(.4)');
     play(s.querySelector('.clap-top'), [{ transform: 'rotate(-34deg)' }, { transform: 'rotate(-34deg)', offset: .13 }, { transform: 'rotate(0deg)', offset: .17, easing: 'cubic-bezier(.6,0,1,.6)' },
@@ -3203,9 +3203,7 @@ const SCENES = {
   shows(c) {
     const T = 4200, q = s => c.querySelector(s);
     /* a little TV above them; he points the remote at it and it changes channel with each click, its light on them both */
-    const s = svgFx(c, above(`<g class="tv" style="transform-origin:455px 210px"><path d="M432 122l-18-34M478 122l20-34" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/>
-      <rect x="396" y="120" width="118" height="90" rx="12" fill="#8a5a42" stroke="#3a3330" stroke-width="4"/><rect class="screen" x="408" y="131" width="80" height="68" rx="8" fill="#26303f"/>
-      <circle cx="501" cy="146" r="5" fill="#3a3330"/><circle cx="501" cy="166" r="5" fill="#3a3330"/><path d="M414 210l-8 16M496 210l8 16" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/></g>`, 160));
+    const s = svgFx(c, above(`<g class="tv" style="transform-origin:455px 210px"><rect class="screen" x="400" y="123" width="96" height="84" rx="10" fill="#26303f"/>${pic('tv-glass', 394, 117, 108, 96, 'style="mix-blend-mode:overlay"')}${pic('tv', 389, 77, 132, 158)}${pic('tv-shine', 407, 127, 32, 32)}</g>`, 160));
     show(s.querySelector('.tv'), 0, .86, T);
     const CLICKS = [.26, .4, .54, .68], COLS = ['#7fb4ff', '#ff8cc4', '#8ce69c', '#ffcf66'];
     play(s.querySelector('.screen'), [{ fill: '#26303f' }, ...CLICKS.map((t, i) => [{ fill: i ? COLS[i - 1] : '#26303f', offset: t }, { fill: '#ffffff', offset: t + .01 }, { fill: COLS[i], offset: t + .03 }]).flat(),
@@ -3247,12 +3245,8 @@ const SCENES = {
   glasses(c) {
     const T = 3900, q = s => c.querySelector(s), gh = q('.p-glasses-him'), gs = q('.p-glasses-her');
     /* a book opens above them; they lean in, their glasses slide down as they read, a page turns twice; they push them up and they shine */
-    const s = svgFx(c, SPARK(372, 162, 22) + SPARK(728, 234, 18) + above(`<g class="book" style="transform-origin:455px 205px">
-      <path d="M392 170q31-10 63 6v70q-32-16-63-6z" fill="#8a2f3c"/><path d="M518 170q-31-10-63 6v70q32-16 63-6z" fill="#8a2f3c"/>
-      <path d="M398 168q28-8 57 8v64q-29-14-57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/><path d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/>
-      <path d="M406 184q20-5 40 4M406 198q20-5 40 4M406 212q20-5 40 4M464 188q20-9 40-4M464 202q20-9 40-4M464 216q20-9 40-4" stroke="#c9bda8" stroke-width="2.5" fill="none"/>
-      <g class="leaf" style="transform-origin:455px 205px" opacity="0"><path d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/>
-      <path d="M464 188q20-9 40-4M464 202q20-9 40-4M464 216q20-9 40-4" stroke="#c9bda8" stroke-width="2.5" fill="none"/></g></g>`, 205));
+    const s = svgFx(c, SPARK(372, 162, 22) + SPARK(728, 234, 18) + above(`<g class="book" style="transform-origin:455px 205px">${pic('book', 385, 153, 140, 102)}
+      <g class="leaf" style="transform-origin:455px 205px" opacity="0">${pic('leaf', 448, 153, 71, 94)}</g></g>`, 205));
     play(s.querySelector('.book'), [{ opacity: 0, transform: 'scale(.2,.6)' }, { opacity: 1, transform: 'scale(1.05)', offset: .08, easing: 'cubic-bezier(.2,.8,.3,1)' }, { opacity: 1, transform: 'none', offset: .13 },
       { opacity: 1, transform: 'none', offset: .84 }, { opacity: 0, transform: 'scale(.9)', offset: .91 }, { opacity: 0, transform: 'scale(.9)' }], T);
     /* a page turns: a copy of the right page, lines and all, swings over the spine and lands as the left page (its lines mirror
@@ -3277,7 +3271,7 @@ const SCENES = {
     inHand(c, 'him', '.p-notepad', AN, [67, 373], [{ t: .04, g: 0 }, { t: .18, ...PAD, ease: 'back', via: [60, 260] }, { t: .86, ...PAD }, { t: .95, p: AN, r: 0, s: 1, g: 0, via: [60, 260] }], T);
     const C = [800, 355];
     const s = svgFx(c, `<g class="note" style="transform-origin:${C[0]}px ${C[1]}px"><g transform="rotate(-5 ${C[0]} ${C[1]})">
-      <rect x="${C[0] - 25}" y="${C[1] - 22}" width="50" height="44" rx="2" fill="#fff1a8" stroke="#e2cf72" stroke-width="2"/></g>
+      ${pic('note', C[0] - 32, C[1] - 29, 64, 58)}</g>
       <path class="ink heart" pathLength="1" d="M${C[0]} ${C[1] + 10.4}c-10.4-7.2-15.2-12-15.2-17.6 0-4.8 3.2-8 7.2-8 4 0 6.4 2.4 8 5.6 1.6-3.2 4-5.6 8-5.6 4 0 7.2 3.2 7.2 8 0 5.6-4.8 10.4-15.2 17.6z"/></g>`);
     const note = s.querySelector('.note'), ink = s.querySelector('.ink');
     /* the note pops up at her side, waits for the heart, then flies in an arc over to his page and settles there */
@@ -3304,11 +3298,9 @@ const SCENES = {
   travel(c) {
     const T = 4600, q = s => c.querySelector(s);
     /* a map unfolds above them, a red trail draws across it and a pin drops */
-    const s = svgFx(c, above(`<g class="map" style="transform-origin:455px 185px"><rect x="388" y="138" width="134" height="94" rx="4" fill="#f4ecd8" stroke="#b9a98c" stroke-width="3"/>
-      <path d="M432 138v94M477 138v94" stroke="#d4c6aa" stroke-width="2"/><path d="M392 214c22-10 30 6 52-6s34-30 74-20" stroke="#8ab8d8" stroke-width="7" fill="none"/>
-      <circle cx="412" cy="162" r="11" fill="#b9d48a"/><circle cx="496" cy="158" r="13" fill="#b9d48a"/>
-      <path class="trail" pathLength="1" d="M402 220c20-30 40-50 60-46s34-12 40-28" stroke="#c0392b" stroke-width="4" fill="none" stroke-linecap="round"/></g>
-      <g class="fx-pin"><path d="M0 0c-12-16-16-22-16-30a16 16 0 0 1 32 0c0 8-4 14-16 30z" fill="#d9443a" stroke="#7a1f1a" stroke-width="2"/><circle cx="0" cy="-30" r="6" fill="#fff"/></g>`, 185));
+    const s = svgFx(c, above(`<g class="map" style="transform-origin:455px 185px">${pic('map', 381, 131, 148, 108)}
+      <path class="trail" pathLength="1" d="M402 220c20-30 40-50 60-46s34-12 40-28" stroke="#c8493c" stroke-width="6.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></g>
+      <g class="fx-pin">${pic('pin', -23, -53, 46, 60)}</g>`, 185));
     play(s.querySelector('.map'), [{ opacity: 0, transform: 'scale(.15,1)' }, { opacity: 1, transform: 'scale(.5,1)', offset: .05 }, { opacity: 1, transform: 'scale(1.03,1)', offset: .11, easing: 'cubic-bezier(.2,.8,.3,1)' },
       { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .9 }, { opacity: 0, transform: 'scale(.92)', offset: .96 }, { opacity: 0 }], T);
     play(s.querySelector('.trail'), [{ strokeDasharray: '0 1' }, { strokeDasharray: '0 1', offset: .14 }, { strokeDasharray: '1 0', offset: .34 }, { strokeDasharray: '1 0' }], T, 0, 'linear');
@@ -3325,8 +3317,7 @@ const SCENES = {
     const lens = spot(AC, LENS, at(cam, SHOT)), slot = spot(AC, [802, 374], at(cam, SHOT));
     const fx = svgFx(c, `<defs><radialGradient id="flash-g"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fffbe8" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe8" stop-opacity="0"/></radialGradient>
       <linearGradient id="pola-g" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#9cc4e4"/><stop offset=".55" stop-color="#5d86b0"/><stop offset="1" stop-color="#e8b26a"/></linearGradient></defs>
-      <g class="pola"><rect x="-26" y="-30" width="52" height="60" rx="3" fill="#fffaf0" stroke="#d8cfbf" stroke-width="2"/><rect x="-20" y="-24" width="40" height="38" fill="#2b2b2e"/>
-      <rect class="dev" x="-20" y="-24" width="40" height="38" fill="url(#pola-g)" opacity="0"/><circle cx="-6" cy="-9" r="6" fill="#7fbf4a" class="dev" opacity="0"/><circle cx="7" cy="-7" r="5" fill="#e9772a" class="dev" opacity="0"/></g>
+      <g class="pola">${pic('pola', -33, -37, 66, 74)}${pic('photo', -25, -29, 50, 48, 'class="dev" opacity="0"')}</g>
       <circle class="flash" cx="${lens[0]}" cy="${lens[1]}" r="40" fill="url(#flash-g)" style="transform-origin:${lens[0]}px ${lens[1]}px" opacity="0"/>`);
     play(fx.querySelector('.flash'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(.3)', offset: SHOT }, { opacity: 1, transform: 'scale(2.4)', offset: SHOT + .012 },
       { opacity: 0, transform: 'scale(4.5)', offset: SHOT + .1, easing: 'cubic-bezier(.2,.6,.4,1)' }, { opacity: 0 }], T, 0, 'linear');

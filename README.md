@@ -109,13 +109,17 @@ and add what it does to `tests/lib/mock.js` and `tests/db/` so the tests know.
 
 The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
-Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
+Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. Both use the crayon strokes in `art/source/wax.py`, so the props look drawn by the same hand as the pair. To swap in a fresh cut without moving the frame (the measured points in `app.js` depend on it), save it as `art/source/couple-<name>-fresh.webp` (and `-fresh-night.webp`) and run `frame.py --onto <name>`; it fits the fruit onto the framed drawing and writes `art/couple-<name>.webp`. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`, with the same crayon strokes; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
 
 On each section, a tap or a hold on the drawing brings a big copy forward over the page, where both of them use what they hold
 (one scene per section; a tap and a hold play the same thing). Then the copy goes back into place. The scenes are `SCENES` in
 `app.js`. Each scene moves a thing by saying which point of it goes where, turned and scaled (`inHand`, `free`); the outer arm
 turns at the shoulder and stretches to the hand, which holds the thing at a grip point. Points are in the drawing's own frame
 (871 x 454) and the ones measured on her drawings are listed above `SCENES`.
+
+What a scene brings out (the clapperboard, the TV, the book, the map and pin, the note, the polaroid, the sparkles, and the hearts that float up) is drawn by
+`art/source/scene.py` into `art/scene/`, with the same crayon strokes (`art/source/wax.py`): back-and-forth strokes, frayed edges, no outlines. It prints
+where each one goes, in the scene's units, for `pic(...)` in `app.js`.
 
 `art/source/parts.py` makes the pieces, in `art/parts/`:
 - Each prop, cut out of its drawing by comparing it with the plain pair (`PROPS`). A prop that sat in a hand is mended (`HELD`):

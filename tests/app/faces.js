@@ -66,7 +66,7 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       });
       ok(g.own === 'none' && /sofa-back\.webp/.test(g.back.img) && /sofa-front\.webp/.test(g.front.img) && /body-him\.webp/.test(g.him.img) && /body-her\.webp/.test(g.her.img),
         `at ${vw} px Elkanaba shows the sofa, cut round the two of them (${JSON.stringify([g.back.img, g.him.img, g.her.img, g.front.img].map(x => (x || '').slice(-22)))})`);
-      ok([g.back, g.front].every(s => Math.abs(s.left + .12974) < .002 && Math.abs(s.width - 1.25144) < .002 && Math.abs(s.height - 1.05066) < .002)
+      ok([g.back, g.front].every(s => Math.abs(s.left + .13203) < .002 && Math.abs(s.width - 1.25603) < .002 && Math.abs(s.height - 1.05947) < .002)
         && [g.him, g.her].every(s => Math.abs(s.left) < .002 && Math.abs(s.width - 1) < .002), `and it sits on the frame the way sofa.py drew it, with them where they always stand: ${JSON.stringify(g)}`);
     }
     await pa.evaluate(() => document.documentElement.dataset.mode = 'evening');

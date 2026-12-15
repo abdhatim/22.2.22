@@ -259,14 +259,15 @@ def main():
     print(f'pickle-b1, pickle-b2: bitten at {100 * tip[0] / W:.1f}% {100 * tip[1] / H:.1f}%')
     # Films: the plain pair, but without the leaves the berets took off (the leaves stay only where a beret hides them)
     hats = masks['beret-him'] | masks['beret-her']
-    ring = morph(hats, ImageFilter.MaxFilter, 7) & ~hats
+    ring = morph(hats, ImageFilter.MaxFilter, 9) & ~hats
     for suffix in ('', '-night'):
         X, P = load(f'couple-beret{suffix}'), load(f'couple-plain{suffix}')
         r, g, b = X[..., 0], X[..., 1], X[..., 2]
         tint = ring & (COLOUR['beret-him'](r, g, b) | COLOUR['beret-her'](r, g, b)) & (X[..., 3] > 0)   # a beret's soft edge just outside it
-        under = hats & (X[..., 3] > 200)                               # only where a beret really is: round its stalk the leaves stay off
+        under = hats & ((X[..., 3] > 200) | ((X[..., 3] > 0) & (P[..., 3] > 200)))   # where a beret is, and its frayed edge on the fruit; round its stalk the leaves stay off
         loose = morph(hats, ImageFilter.MaxFilter, 13) & (P[..., 3] < 30)   # its outline's faint traces beside them, where the plain pair has nothing
-        save(np.where((under | tint | loose)[..., None], P, X), f'{OUT}/beret-base{suffix}.webp')
+        seam = ring & (X[..., 3] > 200) & (P[..., 3] > 200) & (np.abs(X[..., :3] - P[..., :3]).sum(2) > 30)   # the hat's frayed rim on the fruit (not where her leaves were rubbed out)
+        save(np.where((under | tint | loose | seam)[..., None], P, X), f'{OUT}/beret-base{suffix}.webp')
     # each of them on their own, so they can move: split down the middle of their joined hands (the page sends a tap left of it to him)
     # the outer arms on their own (arm-him, arm-her): the grey strokes in their box, found on the day picture
     P = load('couple-plain')
