@@ -109,8 +109,8 @@ a{color:inherit;text-decoration:none;}
 :root[data-mode="evening"] .couple .pt{background-image:var(--pn);}
 .p-beret-him{--pd:url(art/parts/beret-him.webp);--pn:url(art/parts/beret-him.webp);transform-origin:26% 26%;}
 .p-beret-her{--pd:url(art/parts/beret-her.webp);--pn:url(art/parts/beret-her-night.webp);transform-origin:74% 38%;}
-.p-remote{--pd:url(art/parts/remote.webp);--pn:url(art/parts/remote-night.webp);transform-origin:15% 60%;}
-.p-jar{--pd:url(art/parts/jar.webp);--pn:url(art/parts/jar-night.webp);}
+.p-remote{--pd:url(art/parts/remote.webp);--pn:url(art/parts/remote.webp);transform-origin:15% 60%;}
+.p-jar{--pd:url(art/parts/jar.webp);--pn:url(art/parts/jar.webp);}
 .p-pickle{--pd:url(art/parts/pickle.webp);--pn:url(art/parts/pickle.webp);}
 .p-pickle-b1{--pd:url(art/parts/pickle-b1.webp);--pn:url(art/parts/pickle-b1.webp);opacity:0;}
 .p-pickle-b2{--pd:url(art/parts/pickle-b2.webp);--pn:url(art/parts/pickle-b2.webp);opacity:0;}
@@ -123,11 +123,20 @@ a{color:inherit;text-decoration:none;}
 .couple[data-dressed]{background:none !important;}
 .p-body-him{--pd:url(art/parts/body-him.webp);--pn:url(art/parts/body-him-night.webp);}
 .p-body-her{--pd:url(art/parts/body-her.webp);--pn:url(art/parts/body-her-night.webp);}
+/* the outer arms turn at the shoulder, the hands follow the wrist (art/source/parts.py ARMS; app.js ARM) */
+.p-arm-him{--pd:url(art/parts/arm-him.webp);--pn:url(art/parts/arm-him-night.webp);transform-origin:16.992% 61.894%;}
+.p-hand-him{--pd:url(art/parts/hand-him.webp);--pn:url(art/parts/hand-him-night.webp);transform-origin:13.892% 71.366%;}
+.p-arm-her{--pd:url(art/parts/arm-her.webp);--pn:url(art/parts/arm-her-night.webp);transform-origin:85.075% 63.436%;}
+.p-hand-her{--pd:url(art/parts/hand-her.webp);--pn:url(art/parts/hand-her-night.webp);transform-origin:88.519% 70.044%;}
 .p-beret-body-him{--pd:url(art/parts/beret-body-him.webp);--pn:url(art/parts/beret-body-him-night.webp);}
 .p-beret-body-her{--pd:url(art/parts/beret-body-her.webp);--pn:url(art/parts/beret-body-her-night.webp);}
 /* on the white sofa their hands stay black at night */
 .couple[data-dressed="sofa"] .p-body-him{--pn:url(art/parts/body-him.webp);}
 .couple[data-dressed="sofa"] .p-body-her{--pn:url(art/parts/body-her.webp);}
+.couple[data-dressed="sofa"] .p-arm-him{--pn:url(art/parts/arm-him.webp);}
+.couple[data-dressed="sofa"] .p-hand-him{--pn:url(art/parts/hand-him.webp);}
+.couple[data-dressed="sofa"] .p-arm-her{--pn:url(art/parts/arm-her.webp);}
+.couple[data-dressed="sofa"] .p-hand-her{--pn:url(art/parts/hand-her.webp);}
 .couple .p-sofa-back,.couple .p-sofa-front{inset:auto;left:-12.974%;top:3.965%;width:125.144%;height:105.066%;}
 .p-sofa-back{--pd:url(art/parts/sofa-back.webp);--pn:url(art/parts/sofa-back.webp);}
 .p-sofa-front{--pd:url(art/parts/sofa-front.webp);--pn:url(art/parts/sofa-front.webp);}
@@ -136,8 +145,8 @@ a{color:inherit;text-decoration:none;}
 .stage{position:relative;margin:0 var(--gutter);}
 .stage .perforation{margin:0;}
 .stage .couple{position:absolute;right:76px;bottom:4px;height:76px;}
-/* the drawings come alive (app.js, act): a tap steps them forward for a scene. The profile's plain pair hops, sways or squishes
-   instead, and hearts float up there and on Elkanaba. */
+/* the drawings come alive (app.js, act): a tap or a hold steps them forward for their scene. The profile's plain pair hops, sways
+   or squishes instead, and hearts float up there and on Elkanaba. */
 #stage .couple,#mast-art .couple,.profile .couple{cursor:pointer;-webkit-tap-highlight-color:transparent;-webkit-touch-callout:none;user-select:none;-webkit-user-select:none;touch-action:manipulation;transform-origin:50% 100%;}
 .couple.a-hop{animation:c-hop .7s var(--ease-out);}
 .couple.a-sway{animation:c-sway .8s ease-in-out;}
@@ -150,11 +159,14 @@ a{color:inherit;text-decoration:none;}
 .act-scrim{position:absolute;inset:0;background:var(--paper);opacity:0;}
 .act .couple{position:absolute;transform-origin:0 0;}
 .couple .who,.couple .grp{position:absolute;inset:0;}
-.couple .who.him{transform-origin:30% 84%;}
-.couple .who.her{transform-origin:72% 81%;}
+/* both turn about their joined hands (454, 323 in the frame), so the hands stay together while they lean */
+.couple .who{transform-origin:52.12% 71.15%;}
 .grp-pickle{transform-origin:89% 72%;}
 .couple .fx-svg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none;}
-.fx-glow{background:#7fb4ff;mix-blend-mode:screen;-webkit-mask:url(art/couple-plain.webp) 0 0/100% 100% no-repeat;mask:url(art/couple-plain.webp) 0 0/100% 100% no-repeat;opacity:0;}
+/* the TV's light on them: one layer per channel colour, only its opacity moves */
+.fx-glow{position:absolute;inset:0;mix-blend-mode:screen;opacity:0;-webkit-mask-size:100% 100%;mask-size:100% 100%;-webkit-mask-repeat:no-repeat;mask-repeat:no-repeat;}
+.fx-glow.him{-webkit-mask-image:url(art/parts/body-him.webp?mask);mask-image:url(art/parts/body-him.webp?mask);}
+.fx-glow.her{-webkit-mask-image:url(art/parts/body-her.webp?mask);mask-image:url(art/parts/body-her.webp?mask);}
 .glint{position:absolute;top:31%;left:14%;width:5%;height:25%;background:linear-gradient(90deg,transparent,rgba(255,255,255,.95),transparent);transform:skewX(-22deg);opacity:0;}
 .p-glasses-her .glint{top:48%;left:62%;width:4%;height:14%;}
 .fx-svg .ink{fill:none;stroke:#3d4a78;stroke-width:5;stroke-linecap:round;stroke-linejoin:round;stroke-dasharray:1;stroke-dashoffset:1;filter:url(#crayon);}
@@ -162,7 +174,7 @@ a{color:inherit;text-decoration:none;}
 :root[data-mode="evening"] .fx-svg .ink:not(.heart){stroke:#9fb0ee;}
 .fx-svg .signal{fill:none;stroke:#e8b04a;stroke-width:6;stroke-linecap:round;opacity:0;}
 .fx-svg .spark{fill:#fffdf3;stroke:#e8b04a;stroke-width:3;stroke-linejoin:round;opacity:0;}
-.fx-svg .clap,.fx-svg .tv,.fx-svg .book,.fx-svg .map,.fx-svg .pin,.fx-svg .pola,.fx-svg .crumb{opacity:0;}
+.fx-svg .clap,.fx-svg .tv,.fx-svg .book,.fx-svg .map,.fx-svg .fx-pin,.fx-svg .pola,.fx-svg .crumb,.fx-svg .note{opacity:0;}
 .fx-svg > *{filter:url(#crayon);}
 .hearts{position:fixed;z-index:70;width:0;height:0;pointer-events:none;}
 .hearts i{position:absolute;left:-9px;top:-9px;width:18px;height:18px;opacity:0;animation:heart-up 1.5s var(--ease-out) var(--d,0ms) forwards;}

@@ -3019,16 +3019,15 @@ function updateSeal() {
   b.classList.toggle('face', !!f);
 }
 
-/* the drawings come alive. Each section's pair is made of pictures (art/source/parts.py): the two of them apart, and what each
-   holds, so each can move on their own. A tap steps them forward, three times the size, over the page: tap him and he plays,
-   tap her and she plays, hold them for both, then they step back into place. Films: he lifts his beret like a hello, she
-   tips hers; held, a clapperboard snaps and both berets fly. Shows: he points the remote and the TV lights them; she brings
-   the pickle to her mouth and bites, crumbs fly; held, a little TV changes channel with each click while she bites twice.
-   Books: they push their glasses up and they sparkle; held, a book opens between them and they lean in to read.
-   Notebook: he holds his notepad up and flips pages; her pencil writes a scribble in the air; held, she draws a heart.
-   Map: he raises the binoculars to his eyes and looks round; she takes a photo: a flash, and a polaroid drops and develops;
-   held, a map unfolds between them and a pin drops on it. Elkanaba: they sink into the sofa, lean together, hearts float up.
-   On the profile: a hop and hearts. With reduced motion none of this plays (only the sofa's hearts fade in and out). */
+/* the drawings come alive. Each section's pair is made of pictures (art/source/parts.py): the two of them apart, their outer
+   arms and hands, and what each holds, so each moves on their own. A tap or a hold (the same) steps them forward, three times
+   the size, over the page; they play their scene together, then step back into place. Films: a clapperboard snaps, he lifts
+   his beret, she tips hers, then both berets fly up and land. Shows: he points the remote at a little TV and it changes
+   channel with each click, while she bites her pickle. Books: a book opens above them, they lean in, a page turns, they push
+   their glasses up and they shine. Notebook: he holds up his notepad; she writes a heart on a note and it flies onto his page.
+   Map: a map unfolds and a pin drops; he looks through the binoculars, she takes a photo and a polaroid drops out.
+   Elkanaba: they sink into the sofa and lean together, hearts float up. On the profile: a hop and hearts.
+   With reduced motion none of this plays (only the sofa's hearts fade in and out). */
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6c-.4-.3-7.4-4.6-9.2-8.9C1.4 8.4 3.3 5 6.6 5.1c2.2 0 3.9 1.4 5.4 3.4 1.6-2.1 3.3-3.5 5.6-3.4 3.3.1 5 3.6 3.6 6.8-1.9 4.2-8.8 8.4-9.2 8.7z"/></svg>';
 const HEART_INK = ['#E4572E', '#F08A24', '#8DB83A', '#E87A8C'];
 function hearts(at, n) {
@@ -3067,17 +3066,91 @@ function dress(c, art) {
   if (!P) { delete c.dataset.dressed; c.innerHTML = ''; return; }
   c.dataset.dressed = art;
   const body = P.body || 'body', list = k => (P[k] || []).map(piece).join('');
-  c.innerHTML = list('back') + ['him', 'her'].map(w => `<i class="who ${w}"><i class="pt p-${body}-${w}"></i>${list(w)}</i>`).join('') + list('free') + list('front');
+  /* the outer arm and hand are pieces of their own wherever someone reaches (Films keeps them in its body) */
+  const limbs = w => P.body ? '' : `<i class="pt p-arm-${w}"></i><i class="pt p-hand-${w}"></i>`;
+  c.innerHTML = list('back') + ['him', 'her'].map(w => `<i class="who ${w}"><i class="pt p-${body}-${w}"></i>${limbs(w)}${list(w)}</i>`).join('') + list('free') + list('front');
 }
-const HIM_UPTO = .521;   /* left of the middle of their joined hands is him (art/source/parts.py splits them there) */
 
-/* ---- the scenes: Web Animations on the big copy, in the drawing's own units (its frame is 871 x 454) ---- */
-const EASE = 'cubic-bezier(.3,.7,.3,1)';
-/* the easing goes between keyframes, not over the whole run (that would squeeze every scene into its first half) */
-const play = (el, frames, ms, delay = 0, easing = EASE) => el && el.animate(frames.map(f => 'easing' in f ? f : { ...f, easing }), { duration: ms, delay, fill: 'both' });
-const mv = (x, y, r = 0, s = '') => `translate(${(x / 8.71).toFixed(2)}%,${(y / 4.54).toFixed(2)}%) rotate(${r}deg)${s ? ' ' + s : ''}`;
-const hop = h => [{ transform: 'none' }, { transform: `translateY(-${h}%) scale(.98,1.03)`, offset: .35 }, { transform: 'translateY(0) scale(1.05,.93)', offset: .62 }, { transform: 'scale(.99,1.01)', offset: .8 }, { transform: 'none' }];
-const lean = (deg, hold = .6) => [{ transform: 'none' }, { transform: `rotate(${deg}deg)`, offset: .25 }, { transform: `rotate(${deg}deg)`, offset: hold }, { transform: 'none' }];
+/* ---- the scenes: Web Animations on the big copy, in the drawing's own units. Its frame is 871 x 454, and every point below
+   was measured on her drawings: his eyes are at (221, 211) and (306, 211), hers at (594, 250) and (667, 248), her mouth at
+   (629, 311). A move says which point of a thing goes where, turned and scaled; the path is sampled every 20 ms with eased,
+   curved motion, so nothing stops dead at a keyframe. ---- */
+const FW = 871, FH = 454, D2R = Math.PI / 180;
+/* the outer arm turns at the shoulder S and stretches to the wrist W; the hand follows the wrist (parts.py ARMS) */
+const ARM = { him: { S: [148, 281], W: [121, 324] }, her: { S: [741, 288], W: [771, 318] } };
+const fpct = (x, y) => `${(x / FW * 100).toFixed(3)}%,${(y / FH * 100).toFixed(3)}%`;
+const turn = (v, r, s = 1) => { const c = Math.cos(r * D2R), n = Math.sin(r * D2R); return [(v[0] * c - v[1] * n) * s, (v[0] * n + v[1] * c) * s]; };
+const originOf = el => { const [x, y] = getComputedStyle(el).transformOrigin.split(' ').map(parseFloat), k = FW / (el.offsetWidth || 1); return [x * k, y * k]; };
+/* where point Q of a thing is when its point A sits at st.p, turned st.r and scaled st.s */
+const spot = (A, Q, st) => { const v = turn([Q[0] - A[0], Q[1] - A[1]], st.r, st.s); return [st.p[0] + v[0], st.p[1] + v[1]]; };
+const place = (O, A, st) => { const v = turn([A[0] - O[0], A[1] - O[1]], st.r, st.s); return `translate(${fpct(st.p[0] - O[0] - v[0], st.p[1] - O[1] - v[1])}) rotate(${st.r.toFixed(2)}deg) scale(${st.s.toFixed(4)})`; };
+const EASES = {
+  io: u => u < .5 ? 4 * u * u * u : 1 - (2 - 2 * u) ** 3 / 2,   // gently away, gently in
+  soft: u => .5 - .5 * Math.cos(Math.PI * u),
+  out: u => 1 - (1 - u) ** 3,                                    // quick away, gently in
+  in: u => u * u * u,
+  back: u => 1 + 2.4 * (u - 1) ** 3 + 1.4 * (u - 1) ** 2,       // a touch past, and settles
+  lin: u => u,
+};
+/* keys: [{ t (0 to 1), numbers, p: [x, y], via: [x, y] (the path curves towards it), ease }]; a key keeps what it leaves out */
+function track(keys) {
+  const ks = []; let last = {};
+  for (const k of keys) { const f = { ...last, ...k, via: k.via, ease: k.ease || 'io' }; ks.push(f); last = f; }
+  return t => {
+    let i = 0; while (i < ks.length - 2 && t >= ks[i + 1].t) i++;
+    const a = ks[i], b = ks[i + 1] || a;
+    const u = b === a || b.t <= a.t ? 1 : EASES[b.ease](Math.min(1, Math.max(0, (t - a.t) / (b.t - a.t))));
+    const o = {};
+    for (const key in b) {
+      if (key === 't' || key === 'via' || key === 'ease') continue;
+      const x = a[key] === undefined ? b[key] : a[key], y = b[key];
+      o[key] = Array.isArray(y) ? [0, 1].map(j => b.via && key === 'p' ? (1 - u) ** 2 * x[j] + 2 * u * (1 - u) * b.via[j] + u * u * y[j] : x[j] + (y[j] - x[j]) * u) : x + (y - x) * u;
+    }
+    return o;
+  };
+}
+const sample = (keys, ms) => { const f = track(keys), n = Math.max(12, Math.round(ms / 20)); return Array.from({ length: n + 1 }, (_, i) => f(i / n)); };
+const go = (el, list, ms, delay, render) => el && el.animate(list.map((st, i) => ({ ...render(st, i), offset: i / (list.length - 1) })), { duration: ms, delay, fill: 'both' });
+const ends = (rest, keys) => [{ t: 0, ...rest }, ...keys, ...(keys.length && keys[keys.length - 1].t >= 1 ? [] : [{ t: 1, ...rest }])];
+const at = (list, t) => list[Math.round(Math.min(1, Math.max(0, t)) * (list.length - 1))];
+/* a body: x, y (frame px), r (degrees), sx, sy, about its feet */
+const REST = { x: 0, y: 0, r: 0, sx: 1, sy: 1 };
+const body = (el, keys, ms) => go(el, sample(ends(REST, keys), ms), ms, 0, st =>
+  ({ transform: `translate(${fpct(st.x, st.y)}) rotate(${st.r.toFixed(2)}deg) scale(${st.sx.toFixed(4)},${st.sy.toFixed(4)})` }));
+/* a little hop at t0, over len: down to gather, up, a soft landing */
+const hop = (t0, len, h = 14) => [{ t: t0, ...REST }, { t: t0 + len * .22, y: 4, sx: 1.05, sy: .94 }, { t: t0 + len * .5, y: -h, sx: .97, sy: 1.04, ease: 'out' },
+  { t: t0 + len * .78, y: 2, sx: 1.05, sy: .95, ease: 'in' }, { t: t0 + len, ...REST, ease: 'back' }];
+/* a thing on its own (a beret): its point A goes to p */
+function free(el, A, keys, ms) {
+  if (!el) return [];
+  const O = originOf(el), list = sample(ends({ p: A, r: 0, s: 1 }, keys), ms);
+  go(el, list, ms, 0, st => ({ transform: place(O, A, st) }));
+  return list;
+}
+/* a thing in someone's hand: its point A goes to p, turned r, scaled s; their arm and hand reach with it, the hand moving from
+   where it rests to grip G on the thing as g goes from 0 to 1. Returns the samples, to find points on it later (at, spot). */
+function inHand(c, who, sel, A, G, keys, ms) {
+  const el = c.querySelector(sel); if (!el) return [];
+  const O = originOf(el), list = sample(ends({ p: A, r: 0, s: 1, g: 0 }, keys), ms);
+  go(el, list, ms, 0, st => ({ transform: place(O, A, st) }));
+  const arm = c.querySelector('.p-arm-' + who), hand = c.querySelector('.p-hand-' + who);
+  if (arm && hand) {
+    const { S, W } = ARM[who], base = Math.atan2(W[1] - S[1], W[0] - S[0]) / D2R, len = Math.hypot(W[0] - S[0], W[1] - S[1]);
+    let prev = 0;
+    const R = list.map(st => {
+      const g = Math.min(1, Math.max(0, st.g)), w = spot(A, [W[0] + (G[0] - W[0]) * g, W[1] + (G[1] - W[1]) * g], st);
+      let d = Math.atan2(w[1] - S[1], w[0] - S[0]) / D2R - base;
+      while (d - prev > 180) d -= 360; while (d - prev < -180) d += 360; prev = d;
+      return { w, d, k: Math.hypot(w[0] - S[0], w[1] - S[1]) / len };
+    });
+    go(arm, R, ms, 0, q => ({ transform: `rotate(${(base + q.d).toFixed(2)}deg) scaleX(${q.k.toFixed(4)}) rotate(${(-base).toFixed(2)}deg)` }));
+    go(hand, R, ms, 0, q => ({ transform: `translate(${fpct(q.w[0] - W[0], q.w[1] - W[1])}) rotate(${q.d.toFixed(2)}deg)` }));
+    list.reach = R.map(q => q.k);
+  }
+  return list;
+}
+/* opacity, colour and the like, on the extras a scene draws */
+const play = (el, frames, ms, delay = 0, easing = 'cubic-bezier(.45,0,.55,1)') => el && el.animate(frames.map(f => 'easing' in f ? f : { ...f, easing }), { duration: ms, delay, fill: 'both' });
 /* the things a scene brings (clapperboard, TV, book, map) float above their heads, twice the size: drawn round (455, cy) */
 const above = (inner, cy) => `<g transform="translate(455 -96) scale(2) translate(-455 -${cy})">${inner}</g>`;
 function svgFx(c, inner) {
@@ -3085,152 +3158,195 @@ function svgFx(c, inner) {
   s.setAttribute('viewBox', '0 0 871 454'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('class', 'fx-svg');
   s.innerHTML = inner; c.appendChild(s); return s;
 }
-const pop = (el, ms, delay, hold = .75) => play(el, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.08)', offset: .12 }, { opacity: 1, transform: 'none', offset: .2 }, { opacity: 1, transform: 'none', offset: hold }, { opacity: 0, transform: 'scale(.9)' }], ms, delay);
+/* in at a, out at b (parts of the scene): a soft pop up, a soft fade */
+const show = (el, a, b, ms, from = 'scale(.4)') => play(el, [{ opacity: 0, transform: from }, { opacity: 0, transform: from, offset: a },
+  { opacity: 1, transform: 'scale(1.05)', offset: a + .06, easing: 'cubic-bezier(.2,.8,.3,1)' }, { opacity: 1, transform: 'none', offset: a + .1 },
+  { opacity: 1, transform: 'none', offset: b }, { opacity: 0, transform: 'scale(.92)', offset: Math.min(1, b + .06) }, { opacity: 0, transform: 'scale(.92)' }], ms);
 const SPARK = (x, y, r = 16) => `<path class="spark" style="transform-origin:${x}px ${y}px" d="M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x + r} ${y}L${x + r * .28} ${y + r * .28}L${x} ${y + r}L${x - r * .28} ${y + r * .28}L${x - r} ${y}L${x - r * .28} ${y - r * .28}Z"/>`;
-function crumbs(c, x, y, n, delay) {
-  const s = svgFx(c, Array.from({ length: n }, (_, i) => `<circle class="crumb" cx="${x}" cy="${y}" r="${4 + (i % 3) * 2}" fill="${['#7aa83a', '#a8c65a', '#d6e296'][i % 3]}"/>`).join(''));
+const twinkle = (el, t, ms) => play(el, [{ opacity: 0, transform: 'scale(0)' }, { opacity: 0, transform: 'scale(0)', offset: t },
+  { opacity: 1, transform: 'scale(1.25) rotate(45deg)', offset: t + .05 }, { opacity: 1, transform: 'scale(1) rotate(90deg)', offset: t + .1 }, { opacity: 0, transform: 'scale(0) rotate(120deg)', offset: Math.min(1, t + .16) }, { opacity: 0 }], ms);
+function crumbs(c, [x, y], n, t, ms) {
+  const s = svgFx(c, Array.from({ length: n }, (_, i) => `<circle class="crumb" cx="${x}" cy="${y}" r="${3 + (i % 3) * 1.5}" fill="${['#7aa83a', '#a8c65a', '#d6e296'][i % 3]}"/>`).join(''));
   [...s.children].forEach((e, i) => {
-    const a = -Math.PI * (.15 + .7 * i / Math.max(1, n - 1)) + Math.PI, d = 40 + (i * 37) % 50;
-    play(e, [{ opacity: 0, transform: 'none' }, { opacity: 1, transform: 'none', offset: .05 }, { opacity: 1, transform: `translate(${Math.cos(a) * d}px,${-20 - (i * 13) % 30}px)`, offset: .4 }, { opacity: 0, transform: `translate(${Math.cos(a) * d * 1.3}px,${70 + (i * 17) % 40}px)` }], 900, delay, 'cubic-bezier(.2,.6,.5,1)');
+    const a = Math.PI * (.1 + .8 * i / Math.max(1, n - 1)), d = 26 + (i * 37) % 30, len = 900 / ms;
+    play(e, [{ opacity: 0, transform: 'none' }, { opacity: 0, transform: 'none', offset: t }, { opacity: 1, transform: 'none', offset: t + .01 },
+      { opacity: 1, transform: `translate(${Math.cos(a) * d}px,${-14 - (i * 13) % 20}px)`, offset: t + len * .35, easing: 'cubic-bezier(.2,.6,.5,1)' },
+      { opacity: 0, transform: `translate(${Math.cos(a) * d * 1.3}px,${60 + (i * 17) % 30}px)`, offset: Math.min(1, t + len), easing: 'cubic-bezier(.5,0,.8,.6)' }, { opacity: 0 }], ms, 0, 'linear');
   });
 }
-/* the pencil's tip follows a path while the line draws behind it */
-function writeWith(c, pencil, d, ms, delay, cls = 'ink') {
-  const s = svgFx(c, `<path class="${cls}" pathLength="1" d="${d}"/>`), path = s.firstChild, L = path.getTotalLength();
-  const TIP = [842, 263], n = 48, frames = [{ transform: 'none', offset: 0 }];
-  for (let i = 0; i <= n; i++) { const p = path.getPointAtLength(L * i / n); frames.push({ transform: mv(p.x - TIP[0], p.y - TIP[1], -6), offset: .14 + .66 * i / n }); }
-  frames.push({ transform: 'none', offset: 1 });
-  play(pencil, frames, ms, delay, 'linear');
-  play(path, [{ strokeDashoffset: 1, opacity: 1 }, { strokeDashoffset: 1, offset: .14 }, { strokeDashoffset: 0, offset: .8 }, { strokeDashoffset: 0, opacity: 1, offset: .9 }, { strokeDashoffset: 0, opacity: 0 }], ms, delay, 'linear');
-}
 const SCENES = {
-  beret(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), bh = q('.p-beret-him'), bs = q('.p-beret-her');
-    const lift = () => { play(bh, [{ transform: 'none' }, { transform: mv(-10, -120, -20), offset: .28 }, { transform: mv(-4, -126, -30), offset: .42 }, { transform: mv(-14, -120, -14), offset: .56 }, { transform: mv(-4, -124, -26), offset: .68 }, { transform: 'none', offset: .9 }, { transform: 'none' }], 2300); play(him, [{ transform: 'none' }, { transform: 'rotate(-3deg) scale(1.04,.95)', offset: .3 }, { transform: 'rotate(2deg)', offset: .6 }, { transform: 'none' }], 2300); };
-    const tip = () => { play(bs, [{ transform: 'none' }, { transform: mv(20, -40, 24), offset: .25 }, { transform: mv(-30, -50, -22), offset: .5 }, { transform: mv(10, -20, 14), offset: .7 }, { transform: 'none', offset: .9 }, { transform: 'none' }], 2200); play(her, [{ transform: 'none' }, { transform: 'rotate(7deg)', offset: .25 }, { transform: 'rotate(-6deg)', offset: .5 }, { transform: 'rotate(3deg)', offset: .7 }, { transform: 'none' }], 2200); };
-    if (who === 'him') { lift(); play(her, hop(7), 800, 900); return 2300; }
-    if (who === 'her') { tip(); play(him, lean(4), 1600, 300); return 2200; }
-    /* the clapperboard snaps between them, then both berets fly up, spin and land */
+  beret(c) {
+    const T = 3900, q = s => c.querySelector(s), bh = q('.p-beret-him'), bs = q('.p-beret-her');
+    /* the clapperboard snaps: action */
     const s = svgFx(c, above(`<g class="clap" style="transform-origin:455px 190px">
       <rect x="398" y="150" width="114" height="80" rx="5" fill="#2b2622"/><path d="M408 172h94M408 192h94M408 212h60" stroke="#efe6d6" stroke-width="4" stroke-linecap="round" opacity=".8"/>
       <g class="clap-top" style="transform-origin:398px 148px"><rect x="396" y="126" width="118" height="22" rx="4" fill="#2b2622"/>
       <path d="M410 128l14 18M436 128l14 18M462 128l14 18M488 128l14 18" stroke="#efe6d6" stroke-width="8"/></g>
       <path class="snap" d="M386 120l-16-14M455 104v-20M524 120l16-14" stroke="#e8b04a" stroke-width="5" stroke-linecap="round" opacity="0"/></g>`, 178));
-    pop(s.querySelector('.clap'), 1300, 0, .8);
-    play(s.querySelector('.clap-top'), [{ transform: 'rotate(-32deg)' }, { transform: 'rotate(-32deg)', offset: .3 }, { transform: 'rotate(0deg)', offset: .38 }, { transform: 'rotate(-20deg)', offset: .55 }, { transform: 'rotate(0deg)', offset: .62 }, { transform: 'rotate(0deg)' }], 1300, 0, 'ease-in');
-    play(s.querySelector('.snap'), [{ opacity: 0 }, { opacity: 0, offset: .37 }, { opacity: 1, offset: .4 }, { opacity: 0, offset: .55 }, { opacity: 1, offset: .63 }, { opacity: 0, offset: .8 }, { opacity: 0 }], 1300, 0, 'linear');
-    const fly = (el, dir, d) => play(el, [{ transform: 'none' }, { transform: mv(dir * 40, -260, dir * 200), offset: .4 }, { transform: mv(dir * 50, -270, dir * 330), offset: .55 }, { transform: mv(0, 8, dir * 360), offset: .85 }, { transform: `rotate(${dir * 360}deg)` }], 1900, d, 'cubic-bezier(.3,.7,.4,1)');
-    fly(bh, -1, 1200); fly(bs, 1, 1320);
-    play(him, hop(6), 700, 2650); play(her, hop(8), 700, 2700);
-    return 3400;
+    show(s.querySelector('.clap'), 0, .3, T, 'translateY(30px) scale(.4)');
+    play(s.querySelector('.clap-top'), [{ transform: 'rotate(-34deg)' }, { transform: 'rotate(-34deg)', offset: .13 }, { transform: 'rotate(0deg)', offset: .17, easing: 'cubic-bezier(.6,0,1,.6)' },
+      { transform: 'rotate(-12deg)', offset: .2 }, { transform: 'rotate(0deg)', offset: .23 }, { transform: 'rotate(0deg)' }], T);
+    play(s.querySelector('.snap'), [{ opacity: 0 }, { opacity: 0, offset: .17 }, { opacity: 1, offset: .18 }, { opacity: 0, offset: .22 }, { opacity: 1, offset: .235 }, { opacity: 0, offset: .28 }, { opacity: 0 }], T, 0, 'linear');
+    /* he lifts his beret like a hello and she tips hers; then both toss them up, they spin and land back on */
+    const OH = originOf(bh), OS = originOf(bs), by = (O, dx, dy) => [O[0] + dx, O[1] + dy];
+    free(bh, OH, [{ t: .28, p: OH, r: 0 }, { t: .31, p: by(OH, 0, 5), r: 3 }, { t: .39, p: by(OH, -8, -64), r: -16, ease: 'back' }, { t: .46, r: -24, ease: 'soft' },
+      { t: .53, p: by(OH, 0, -3), r: -2 }, { t: .56, p: OH, r: 0, ease: 'out' }, { t: .63 },
+      { t: .75, p: by(OH, -50, -250), via: by(OH, -64, -110), r: -200, ease: 'out' }, { t: .89, p: by(OH, 0, 6), via: by(OH, -44, -160), r: -360, ease: 'in' }, { t: .93, p: OH, r: -360, ease: 'out' }, { t: 1, p: OH, r: -360 }], T);
+    free(bs, OS, [{ t: .3, p: OS, r: 0 }, { t: .37, p: by(OS, 4, -18), r: 22, ease: 'back' }, { t: .44, p: by(OS, -4, -10), r: -10, ease: 'soft' }, { t: .5, r: 6 }, { t: .56, p: OS, r: 0, ease: 'out' }, { t: .65 },
+      { t: .77, p: by(OS, 50, -250), via: by(OS, 64, -110), r: 200, ease: 'out' }, { t: .91, p: by(OS, 0, 6), via: by(OS, 44, -160), r: 360, ease: 'in' }, { t: .95, p: OS, r: 360, ease: 'out' }, { t: 1, p: OS, r: 360 }], T);
+    body(q('.who.him'), [{ t: .28 }, { t: .31, y: 3, sx: 1.03, sy: .96 }, { t: .39, y: -3, r: -3, sx: .99, sy: 1.02, ease: 'out' }, { t: .5, r: 2, y: 0, sx: 1, sy: 1, ease: 'soft' }, { t: .58, ...REST },
+      { t: .62, y: 4, sx: 1.05, sy: .94 }, { t: .7, y: -12, sx: .98, sy: 1.04, ease: 'out' }, { t: .8, y: 0, sx: 1, sy: 1, ease: 'in' }, { t: .9, y: 3, sx: 1.04, sy: .95 }, { t: .97, ...REST, ease: 'back' }], T);
+    body(q('.who.her'), [{ t: .3 }, { t: .37, r: 6, ease: 'back' }, { t: .44, r: -4, ease: 'soft' }, { t: .5, r: 2 }, { t: .58, ...REST },
+      { t: .62, y: 4, sx: 1.05, sy: .94 }, { t: .7, y: -12, sx: .98, sy: 1.04, ease: 'out' }, { t: .8, y: 0, sx: 1, sy: 1, ease: 'in' }, { t: .9, y: 3, sx: 1.04, sy: .95 }, { t: .97, ...REST, ease: 'back' }], T);
+    return T;
   },
-  shows(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), remote = q('.p-remote'), pk = q('.grp-pickle');
-    const glow = document.createElement('i'); glow.className = 'fx fx-glow'; c.insertBefore(glow, q('.p-jar'));
-    const click = (times, ms, delay) => {
-      play(remote, [{ transform: 'none' }, { transform: 'rotate(-38deg) translate(2%,-4%)', offset: .15 }, ...Array.from({ length: times }, (_, i) => [{ transform: 'rotate(-44deg) translate(2%,-4%)', offset: .2 + .6 * (i + .5) / times }, { transform: 'rotate(-38deg) translate(2%,-4%)', offset: .2 + .6 * (i + 1) / times }]).flat(), { transform: 'none' }], ms, delay);
-      const s = svgFx(c, [18, 32, 46].map(r => `<path class="signal" d="M${150} ${236 - r}A${r} ${r} 0 0 1 ${150} ${236 + r}"/>`).join(''));
-      [...s.children].forEach((p, i) => play(p, Array.from({ length: times }, (_, k) => [{ opacity: 0, offset: .2 + .6 * k / times }, { opacity: 1, offset: .2 + .6 * (k + .3 + i * .15) / times }, { opacity: 0, offset: .2 + .6 * (k + .9) / times }]).flat().concat([{ opacity: 0, offset: 1 }]), ms, delay, 'linear'));
-    };
-    const tv = (colours, ms, delay) => play(glow, [{ opacity: 0, backgroundColor: colours[0] }, ...colours.map((col, i) => [{ opacity: .17, backgroundColor: col, offset: .2 + .6 * i / colours.length }, { opacity: .07, backgroundColor: col, offset: .2 + .6 * (i + .6) / colours.length }]).flat(), { opacity: 0 }], ms, delay, 'linear');
-    const bite = (bites, ms, delay) => {
-      /* to her mouth (about 640, 280), a bite, chew, back down; the bites stay till they step back */
-      const toMouth = mv(-150, -10, -18);
-      const stops = [{ transform: 'none' }, { transform: toMouth, offset: .22 }];
-      bites.forEach((t, i) => { stops.push({ transform: mv(-162, -12, -22), offset: t }); stops.push({ transform: toMouth, offset: t + .06 }); });
-      stops.push({ transform: toMouth, offset: .75 }, { transform: 'none', offset: .95 }, { transform: 'none' });
-      play(pk, stops, ms, delay);
-      const [whole, b1, b2] = ['.p-pickle', '.p-pickle-b1', '.p-pickle-b2'].map(q);
-      play(whole, [{ opacity: 1 }, { opacity: 1, offset: bites[0] + .02 }, { opacity: 0, offset: bites[0] + .021 }, { opacity: 0 }], ms, delay, 'linear');
-      play(b1, [{ opacity: 0 }, { opacity: 0, offset: bites[0] + .02 }, { opacity: 1, offset: bites[0] + .021 }, ...(bites[1] ? [{ opacity: 1, offset: bites[1] + .02 }, { opacity: 0, offset: bites[1] + .021 }, { opacity: 0 }] : [{ opacity: 1 }])], ms, delay, 'linear');
-      if (bites[1]) play(b2, [{ opacity: 0 }, { opacity: 0, offset: bites[1] + .02 }, { opacity: 1, offset: bites[1] + .021 }, { opacity: 1 }], ms, delay, 'linear');
-      bites.forEach(t => { crumbs(c, 652, 286, 7, delay + ms * t); play(her, [{ transform: 'none' }, { transform: 'scale(1.06,.93)', offset: .3 }, { transform: 'scale(.98,1.03)', offset: .6 }, { transform: 'scale(1.04,.96)', offset: .8 }, { transform: 'none' }], 600, delay + ms * t); });
-    };
-    if (who === 'him') { click(3, 2300, 0); tv(['#7fb4ff', '#ff8cc4', '#8ce69c'], 2300, 0); play(her, hop(6), 700, 500); return 2300; }
-    if (who === 'her') { bite([.36], 2400, 0); play(him, lean(5), 1800, 300); return 2400; }
-    /* a little TV between them changes channel with each click, while she bites twice */
+  shows(c) {
+    const T = 4200, q = s => c.querySelector(s);
+    /* a little TV above them; he points the remote at it and it changes channel with each click, its light on them both */
     const s = svgFx(c, above(`<g class="tv" style="transform-origin:455px 210px"><path d="M432 122l-18-34M478 122l20-34" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/>
       <rect x="396" y="120" width="118" height="90" rx="12" fill="#8a5a42" stroke="#3a3330" stroke-width="4"/><rect class="screen" x="408" y="131" width="80" height="68" rx="8" fill="#26303f"/>
       <circle cx="501" cy="146" r="5" fill="#3a3330"/><circle cx="501" cy="166" r="5" fill="#3a3330"/><path d="M414 210l-8 16M496 210l8 16" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/></g>`, 160));
-    pop(s.querySelector('.tv'), 3400, 0, .85);
-    const cols = ['#7fb4ff', '#ff8cc4', '#8ce69c', '#ffcf66', '#7fb4ff'];
-    play(s.querySelector('.screen'), [{ fill: '#26303f' }, ...cols.map((col, i) => [{ fill: '#ffffff', offset: .2 + .6 * i / cols.length }, { fill: col, offset: .2 + .6 * i / cols.length + .03 }]).flat(), { fill: cols[cols.length - 1], offset: .82 }, { fill: '#26303f' }], 3400, 0, 'linear');
-    click(5, 3400, 0); tv(cols, 3400, 0); bite([.3, .58], 3400, 0);
-    return 3400;
+    show(s.querySelector('.tv'), 0, .86, T);
+    const CLICKS = [.26, .4, .54, .68], COLS = ['#7fb4ff', '#ff8cc4', '#8ce69c', '#ffcf66'];
+    play(s.querySelector('.screen'), [{ fill: '#26303f' }, ...CLICKS.map((t, i) => [{ fill: i ? COLS[i - 1] : '#26303f', offset: t }, { fill: '#ffffff', offset: t + .01 }, { fill: COLS[i], offset: t + .03 }]).flat(),
+      { fill: COLS[3], offset: .84 }, { fill: '#26303f', offset: .9 }, { fill: '#26303f' }], T, 0, 'linear');
+    COLS.forEach((col, i) => {
+      const t = CLICKS[i], u = CLICKS[i + 1] || .84;
+      ['him', 'her'].forEach(w => {   /* on each body only, inside it so it moves with them (not on the arms they lifted) */
+        const g = document.createElement('i'); g.className = 'fx fx-glow ' + w; g.style.backgroundColor = col; q('.p-body-' + w).after(g);
+        play(g, [{ opacity: 0 }, { opacity: 0, offset: t }, { opacity: .2, offset: t + .02 }, { opacity: .1, offset: t + .06 }, { opacity: .1, offset: u }, { opacity: 0, offset: u + .02 }, { opacity: 0 }], T, 0, 'linear');
+      });
+    });
+    /* the remote, aimed up at the TV: its far end (47, 286) is what points */
+    const AR = [99, 330], TIP = [47, 286], aim = { p: [170, 318], r: 84, s: 1, g: 1 };
+    const rk = [{ t: .06, g: 0 }, { t: .18, ...aim, ease: 'back' }];
+    CLICKS.forEach(t => rk.push({ t: t - .01, ...aim }, { t: t + .015, p: [171, 320], r: 87, s: .97, ease: 'out' }, { t: t + .05, ...aim, ease: 'soft' }));
+    rk.push({ t: .8, ...aim }, { t: .92, p: AR, r: 0, s: 1, g: 0 });
+    const remote = inHand(c, 'him', '.p-remote', AR, [130, 357], rk, T);
+    const tip = spot(AR, TIP, aim), dir = Math.atan2(-404, 285);
+    const arc = r => { const a1 = dir - .6, a2 = dir + .6; return `M${tip[0] + r * Math.cos(a1)} ${tip[1] + r * Math.sin(a1)}A${r} ${r} 0 0 1 ${tip[0] + r * Math.cos(a2)} ${tip[1] + r * Math.sin(a2)}`; };
+    const sig = svgFx(c, [16, 30, 44].map(r => `<path class="signal" d="${arc(r)}"/>`).join(''));
+    [...sig.children].forEach((p, i) => play(p, [{ opacity: 0 }, ...CLICKS.map(t => [{ opacity: 0, offset: t + .01 + i * .012 }, { opacity: 1, offset: t + .02 + i * .012 }, { opacity: 0, offset: t + .06 + i * .012 }]).flat(), { opacity: 0 }], T, 0, 'linear'));
+    /* she brings the pickle to her mouth, from the side, and bites twice: the tip (814, 292) goes in, each bite a little deeper */
+    const AP = [814, 292], MOUTH = [644, 309], IN = [-.985, -.173];
+    const deep = d => [MOUTH[0] + IN[0] * d, MOUTH[1] + IN[1] * d], near = d => [MOUTH[0] + IN[0] * (d - 7), MOUTH[1] + IN[1] * (d - 7)];
+    const B1 = .36, B2 = .6;
+    inHand(c, 'her', '.grp-pickle', AP, [777, 333.6], [{ t: .12, g: 0 }, { t: .27, p: near(0), r: -130, g: 1, ease: 'back' },
+      { t: B1 - .02, p: near(0) }, { t: B1, p: deep(0), ease: 'in' }, { t: B1 + .04, p: near(12), ease: 'out' },
+      { t: B2 - .02, p: near(12) }, { t: B2, p: deep(13), ease: 'in' }, { t: B2 + .04, p: near(24), ease: 'out' },
+      { t: .8, p: near(24) }, { t: .92, p: AP, r: 0, g: 0 }], T);
+    play(q('.p-pickle'), [{ opacity: 1 }, { opacity: 1, offset: B1 }, { opacity: 0, offset: B1 + .001 }, { opacity: 0 }], T, 0, 'linear');
+    play(q('.p-pickle-b1'), [{ opacity: 0 }, { opacity: 0, offset: B1 }, { opacity: 1, offset: B1 + .001 }, { opacity: 1, offset: B2 }, { opacity: 0, offset: B2 + .001 }, { opacity: 0 }], T, 0, 'linear');
+    play(q('.p-pickle-b2'), [{ opacity: 0 }, { opacity: 0, offset: B2 }, { opacity: 1, offset: B2 + .001 }, { opacity: 1 }], T, 0, 'linear');
+    crumbs(c, MOUTH, 6, B1 + .005, T); crumbs(c, deep(10), 6, B2 + .005, T);
+    const chew = t => [{ t }, { t: t + .03, sx: 1.04, sy: .95 }, { t: t + .06, sx: .99, sy: 1.02 }, { t: t + .09, sx: 1.03, sy: .96 }, { t: t + .12, sx: 1, sy: 1 }];
+    body(q('.who.her'), [{ t: .12 }, { t: .27, r: -2 }, ...chew(B1 + .02).map(k => ({ r: -2, ...k })), ...chew(B2 + .02).map(k => ({ r: -2, ...k })), { t: .86, r: -2 }], T);
+    body(q('.who.him'), [{ t: .1 }, { t: .2, r: 2, ease: 'soft' }, { t: .8, r: 2 }], T);
+    return T;
   },
-  glasses(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), gh = q('.p-glasses-him'), gs = q('.p-glasses-her');
+  glasses(c) {
+    const T = 3900, q = s => c.querySelector(s), gh = q('.p-glasses-him'), gs = q('.p-glasses-her');
+    /* a book opens above them; they lean in, their glasses slide down as they read, a page turns twice; they push them up and they shine */
     const s = svgFx(c, SPARK(372, 162, 22) + SPARK(728, 234, 18) + above(`<g class="book" style="transform-origin:455px 205px">
       <path d="M392 170q31-10 63 6v70q-32-16-63-6z" fill="#8a2f3c"/><path d="M518 170q-31-10-63 6v70q32-16 63-6z" fill="#8a2f3c"/>
       <path d="M398 168q28-8 57 8v64q-29-14-57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/><path d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/>
       <path d="M406 184q20-5 40 4M406 198q20-5 40 4M406 212q20-5 40 4M464 188q20-9 40-4M464 202q20-9 40-4M464 216q20-9 40-4" stroke="#c9bda8" stroke-width="2.5" fill="none"/>
-      <path class="leaf" d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fffaf0" stroke="#bfb3a0" stroke-width="2" style="transform-origin:455px 205px"/></g>`, 205));
-    const [sh, ss] = s.querySelectorAll('.spark'), book = s.querySelector('.book');
-    const push = (el, ms, delay) => play(el, [{ transform: 'none' }, { transform: 'translateY(6%)', offset: .25 }, { transform: 'translateY(-3%)', offset: .45 }, { transform: 'none', offset: .6 }, { transform: 'none' }], ms, delay);
-    const shine = (g, from, to, ms, delay) => play(g.querySelector('.glint'), [{ left: from, opacity: 0 }, { left: from, opacity: 0, offset: .45 }, { opacity: 1, offset: .55 }, { opacity: 1, offset: .8 }, { left: to, opacity: 0 }], ms, delay, 'ease-in-out');
-    const twinkle = (el, ms, delay) => play(el, [{ opacity: 0, transform: 'scale(0) rotate(0deg)' }, { opacity: 0, transform: 'scale(0)', offset: .55 }, { opacity: 1, transform: 'scale(1.3) rotate(45deg)', offset: .7 }, { opacity: 1, transform: 'scale(1) rotate(90deg)', offset: .85 }, { opacity: 0, transform: 'scale(0) rotate(120deg)' }], ms, delay);
-    if (who === 'him') { push(gh, 2000, 0); shine(gh, '12%', '46%', 2000, 0); twinkle(sh, 2000, 0); play(him, [{ transform: 'none' }, { transform: 'rotate(-3deg)', offset: .3 }, { transform: 'rotate(2deg)', offset: .6 }, { transform: 'none' }], 2000); play(her, lean(-4), 1400, 600); return 2000; }
-    if (who === 'her') { push(gs, 2000, 0); shine(gs, '60%', '87%', 2000, 0); twinkle(ss, 2000, 0); play(her, hop(6), 800, 900); play(him, lean(4), 1400, 600); return 2000; }
-    /* a book opens between them; they lean in, glasses sliding down, a page turns twice, then glasses up with a sparkle */
-    play(book, [{ opacity: 0, transform: 'scale(.2,.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: .1 }, { opacity: 1, transform: 'none', offset: .16 }, { opacity: 1, transform: 'none', offset: .82 }, { opacity: 0, transform: 'scale(.8)' }], 3600);
-    play(s.querySelector('.leaf'), [{ transform: 'scaleX(1)' }, { transform: 'scaleX(1)', offset: .3 }, { transform: 'scaleX(-1)', offset: .42 }, { transform: 'scaleX(-1)', offset: .5 }, { transform: 'scaleX(1)', offset: .5001 }, { transform: 'scaleX(1)', offset: .55 }, { transform: 'scaleX(-1)', offset: .67 }, { transform: 'scaleX(-1)' }], 3600, 0, 'ease-in-out');
-    play(him, lean(5, .72), 3600); play(her, lean(-5, .72), 3600);
-    [gh, gs].forEach(g => play(g, [{ transform: 'none' }, { transform: 'translateY(8%)', offset: .25 }, { transform: 'translateY(8%)', offset: .72 }, { transform: 'translateY(-2%)', offset: .8 }, { transform: 'none', offset: .86 }, { transform: 'none' }], 3600));
-    shine(gh, '12%', '46%', 1200, 2500); shine(gs, '60%', '87%', 1200, 2550); twinkle(sh, 1300, 2400); twinkle(ss, 1300, 2500);
-    return 3700;
+      <g class="leaf" style="transform-origin:455px 205px" opacity="0"><path d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/>
+      <path d="M464 188q20-9 40-4M464 202q20-9 40-4M464 216q20-9 40-4" stroke="#c9bda8" stroke-width="2.5" fill="none"/></g></g>`, 205));
+    play(s.querySelector('.book'), [{ opacity: 0, transform: 'scale(.2,.6)' }, { opacity: 1, transform: 'scale(1.05)', offset: .08, easing: 'cubic-bezier(.2,.8,.3,1)' }, { opacity: 1, transform: 'none', offset: .13 },
+      { opacity: 1, transform: 'none', offset: .84 }, { opacity: 0, transform: 'scale(.9)', offset: .91 }, { opacity: 0, transform: 'scale(.9)' }], T);
+    /* a page turns: a copy of the right page, lines and all, swings over the spine and lands as the left page (its lines mirror
+       exactly), then is gone; there only while it turns, so nothing pops */
+    const flip = (a, b) => [{ transform: 'scaleX(1)', opacity: 0, offset: a - .001 }, { transform: 'scaleX(1)', opacity: 1, offset: a, easing: 'cubic-bezier(.45,0,.55,1)' },
+      { transform: 'scaleX(-1)', opacity: 1, offset: b }, { transform: 'scaleX(-1)', opacity: 0, offset: b + .001 }];
+    play(s.querySelector('.leaf'), [{ transform: 'scaleX(1)', opacity: 0 }, ...flip(.34, .44), ...flip(.5, .6), { transform: 'scaleX(-1)', opacity: 0 }], T, 0, 'linear');
+    const OG = originOf(gh), slide = [{ t: .14, p: OG }, { t: .3, p: [OG[0], OG[1] + 7] }, { t: .68, p: [OG[0], OG[1] + 7] }, { t: .73, p: [OG[0], OG[1] - 5], ease: 'out' }, { t: .78, p: OG, ease: 'back' }];
+    free(gh, OG, slide, T); free(gs, originOf(gs), slide.map(k => ({ ...k, p: [k.p[0], k.p[1]] })), T);
+    const glint = (el, dist, t) => play(el && el.querySelector('.glint'), [{ opacity: 0, transform: 'skewX(-22deg)' }, { opacity: 0, transform: 'skewX(-22deg)', offset: t },
+      { opacity: 1, offset: t + .03 }, { opacity: 1, offset: t + .09 }, { opacity: 0, transform: `translateX(${dist}%) skewX(-22deg)`, offset: t + .12 }, { opacity: 0, transform: `translateX(${dist}%) skewX(-22deg)` }], T, 0, 'ease-in-out');
+    glint(gh, 680, .74); glint(gs, 675, .76);
+    const [sh, ss] = s.querySelectorAll('.spark'); twinkle(sh, .76, T); twinkle(ss, .78, T);
+    body(q('.who.him'), [{ t: .1 }, { t: .24, r: 5, y: -2 }, { t: .7, r: 5, y: -2 }, { t: .76, r: -1, y: 0, ease: 'out' }, { t: .84, ...REST, ease: 'back' }], T);
+    body(q('.who.her'), [{ t: .1 }, { t: .24, r: -5, y: -2 }, { t: .7, r: -5, y: -2 }, { t: .76, r: 1, y: 0, ease: 'out' }, { t: .84, ...REST, ease: 'back' }], T);
+    return T;
   },
-  notes(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), pad = q('.p-notepad'), pencil = q('.p-pencil');
-    const show = (ms, delay) => play(pad, [{ transform: 'none' }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .22 },
-      { transform: mv(70, -110, 30, 'scale(1.35) rotateX(70deg)'), offset: .34 }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .44 },
-      { transform: mv(70, -110, 30, 'scale(1.35) rotateX(70deg)'), offset: .56 }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .66 },
-      { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .8 }, { transform: 'none', offset: .96 }, { transform: 'none' }], ms, delay);
-    if (who === 'him') { show(2400, 0); play(him, lean(-3, .75), 2400); play(her, lean(-4, .7), 1800, 400); return 2400; }
-    if (who === 'her') { writeWith(c, pencil, 'M772 236c12-36 44-34 32-4-10 24 26 28 34-6 7-26 32-22 26 6-5 22 20 22 26-2', 2600, 0); play(her, lean(4, .8), 2600); play(him, lean(4, .7), 1800, 500); return 2600; }
-    writeWith(c, pencil, 'M455 232C428 208 393 188 398 156c5-30 46-32 57-4 11-28 52-26 57 4 5 32-30 52-57 76z', 3400, 0, 'ink heart');
-    show(3400, 0); play(her, lean(-3, .8), 3400); play(him, lean(3, .8), 3400, 200);
-    return 3400;
+  notes(c) {
+    const T = 4600, q = s => c.querySelector(s);
+    /* he holds up his notepad, level; she writes a heart on a note at her side; the note flies over and lands on his page */
+    const AN = [100, 351], PAD = { p: [150, 252], r: 34.4, s: 1.2, g: 1 };
+    inHand(c, 'him', '.p-notepad', AN, [67, 373], [{ t: .04, g: 0 }, { t: .18, ...PAD, ease: 'back', via: [60, 260] }, { t: .86, ...PAD }, { t: .95, p: AN, r: 0, s: 1, g: 0, via: [60, 260] }], T);
+    const C = [800, 355];
+    const s = svgFx(c, `<g class="note" style="transform-origin:${C[0]}px ${C[1]}px"><g transform="rotate(-5 ${C[0]} ${C[1]})">
+      <rect x="${C[0] - 25}" y="${C[1] - 22}" width="50" height="44" rx="2" fill="#fff1a8" stroke="#e2cf72" stroke-width="2"/></g>
+      <path class="ink heart" pathLength="1" d="M${C[0]} ${C[1] + 10.4}c-10.4-7.2-15.2-12-15.2-17.6 0-4.8 3.2-8 7.2-8 4 0 6.4 2.4 8 5.6 1.6-3.2 4-5.6 8-5.6 4 0 7.2 3.2 7.2 8 0 5.6-4.8 10.4-15.2 17.6z"/></g>`);
+    const note = s.querySelector('.note'), ink = s.querySelector('.ink');
+    /* the note pops up at her side, waits for the heart, then flies in an arc over to his page and settles there */
+    const dx = PAD.p[0] - C[0], dy = PAD.p[1] + 4 - C[1];
+    play(note, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(.3)', offset: .12 }, { opacity: 1, transform: 'scale(1.06)', offset: .17, easing: 'cubic-bezier(.2,.8,.3,1)' },
+      { opacity: 1, transform: 'none', offset: .2 }, { opacity: 1, transform: 'none', offset: .56 },
+      { opacity: 1, transform: `translate(${dx * .08}px,-200px) rotate(-8deg) scale(1.05)`, offset: .61, easing: 'cubic-bezier(.3,.6,.6,1)' },
+      { opacity: 1, transform: `translate(${dx * .55}px,${dy - 150}px) rotate(-14deg) scale(1.05)`, offset: .66, easing: 'cubic-bezier(.4,0,.6,1)' },
+      { opacity: 1, transform: `translate(${dx}px,${dy}px) rotate(5deg) scale(.92)`, offset: .72, easing: 'cubic-bezier(.4,0,.6,1)' },
+      { opacity: 1, transform: `translate(${dx}px,${dy + 3}px) rotate(4deg) scale(.95,.88)`, offset: .74 }, { opacity: 1, transform: `translate(${dx}px,${dy}px) rotate(4deg) scale(.92)`, offset: .77 },
+      { opacity: 1, transform: `translate(${dx}px,${dy}px) rotate(4deg) scale(.92)`, offset: .84 }, { opacity: 0, transform: `translate(${dx}px,${dy}px) rotate(4deg) scale(.85)`, offset: .88 }, { opacity: 0 }], T, 0, 'linear');
+    /* her pencil's point (843, 260) follows the heart as it draws */
+    const W0 = .22, W1 = .52, L = ink.getTotalLength(), pts = Array.from({ length: 41 }, (_, i) => { const p = ink.getPointAtLength(L * i / 40); return [p.x, p.y]; });
+    const AQ = [843, 260], WRITE = 85, ARC = [860, 340];
+    inHand(c, 'her', '.p-pencil', AQ, [816.8, 287.6], [{ t: .1, g: 0 }, { t: W0 - .01, p: [pts[0][0], pts[0][1] - 10], r: WRITE, s: 1, g: 1, ease: 'out', via: ARC },
+      ...pts.map((p, i) => ({ t: W0 + (W1 - W0) * i / 40, p, r: WRITE + 3 * Math.sin(i / 3), ease: i ? 'lin' : 'out' })),
+      { t: W1 + .04, p: [pts[40][0] + 4, pts[40][1] - 12], r: WRITE }, { t: .66, p: AQ, r: 0, g: 0, via: ARC }], T);
+    play(ink, [{ strokeDashoffset: 1, opacity: 1 }, { strokeDashoffset: 1, offset: W0 }, { strokeDashoffset: 0, offset: W1 }, { strokeDashoffset: 0 }], T, 0, 'linear');
+    body(q('.who.her'), [{ t: .14 }, { t: .22, r: 4 }, { t: .52, r: 4 }, { t: .6, r: -3, ease: 'soft' }, { t: .72, r: -3 }, { t: .8, ...REST }, ...hop(.86, .13, 10)], T);
+    /* they hop together once the note has gone, so it never slides off his page */
+    body(q('.who.him'), [{ t: .1 }, { t: .2, r: -2 }, { t: .6, r: -2 }, { t: .66, r: 2, ease: 'soft' }, { t: .8, r: 2 }, ...hop(.86, .13, 10)], T);
+    return T;
   },
-  travel(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), bino = q('.p-binoculars'), cam = q('.p-camera');
-    const look = (ms, delay) => {
-      play(bino, [{ transform: 'none' }, { transform: mv(176, -150, 6), offset: .18 }, { transform: mv(176, -150, 6), offset: .82 }, { transform: 'none' }], ms, delay);
-      play(him, [{ transform: 'none' }, { transform: 'none', offset: .2 }, { transform: 'rotate(-7deg)', offset: .35 }, { transform: 'rotate(-7deg)', offset: .45 }, { transform: 'rotate(7deg)', offset: .6 }, { transform: 'rotate(7deg)', offset: .7 }, { transform: 'none', offset: .82 }, { transform: 'none' }], ms, delay);
-    };
-    const snap = (ms, delay) => {
-      play(cam, [{ transform: 'none' }, { transform: mv(-150, -86, -4), offset: .2 }, { transform: mv(-150, -86, -4, 'scale(.94)'), offset: .3 }, { transform: mv(-150, -86, -4), offset: .34 }, { transform: mv(-150, -86, -4), offset: .7 }, { transform: 'none', offset: .9 }, { transform: 'none' }], ms, delay);
-      const s = svgFx(c, `<defs><radialGradient id="flash-g"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fffbe8" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe8" stop-opacity="0"/></radialGradient>
-        <linearGradient id="pola-g" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#9cc4e4"/><stop offset=".55" stop-color="#5d86b0"/><stop offset="1" stop-color="#e8b26a"/></linearGradient></defs>
-        <circle class="flash" cx="655" cy="250" r="60" fill="url(#flash-g)" style="transform-origin:655px 250px" opacity="0"/>
-        <g class="pola" opacity="0"><rect x="-34" y="-40" width="68" height="80" rx="3" fill="#fffaf0" stroke="#d8cfbf" stroke-width="2"/><rect x="-27" y="-33" width="54" height="52" fill="#2b2b2e"/><rect class="dev" x="-27" y="-33" width="54" height="52" fill="url(#pola-g)" opacity="0"/>
-        <circle cx="-8" cy="-14" r="7" fill="#7fbf4a" class="dev" opacity="0"/><circle cx="8" cy="-12" r="6" fill="#e9772a" class="dev" opacity="0"/></g>`);
-      play(s.querySelector('.flash'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(.3)', offset: .3 }, { opacity: 1, transform: 'scale(2.2)', offset: .34 }, { opacity: 0, transform: 'scale(4)', offset: .5 }, { opacity: 0 }], ms, delay, 'linear');
-      play(s.querySelector('.pola'), [{ opacity: 0, transform: 'translate(655px,226px) scale(.5)' }, { opacity: 0, transform: 'translate(655px,226px) scale(.5)', offset: .34 },
-        { opacity: 1, transform: 'translate(660px,150px) rotate(-6deg)', offset: .46 }, { opacity: 1, transform: 'translate(720px,300px) rotate(14deg)', offset: .7 },
-        { opacity: 1, transform: 'translate(760px,400px) rotate(22deg)', offset: .9 }, { opacity: 0, transform: 'translate(770px,420px) rotate(24deg)' }], ms, delay, 'ease-in-out');
-      s.querySelectorAll('.dev').forEach(d => play(d, [{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .85 }, { opacity: 1 }], ms, delay, 'linear'));
-    };
-    if (who === 'him') { look(2600, 0); play(her, lean(-4, .7), 1800, 600); return 2600; }
-    if (who === 'her') { snap(2800, 0); play(him, hop(6), 700, 1100); return 2800; }
-    /* a map unfolds between them, a dotted trail draws across it and a pin drops; he looks, she snaps it */
+  travel(c) {
+    const T = 4600, q = s => c.querySelector(s);
+    /* a map unfolds above them, a red trail draws across it and a pin drops */
     const s = svgFx(c, above(`<g class="map" style="transform-origin:455px 185px"><rect x="388" y="138" width="134" height="94" rx="4" fill="#f4ecd8" stroke="#b9a98c" stroke-width="3"/>
       <path d="M432 138v94M477 138v94" stroke="#d4c6aa" stroke-width="2"/><path d="M392 214c22-10 30 6 52-6s34-30 74-20" stroke="#8ab8d8" stroke-width="7" fill="none"/>
       <circle cx="412" cy="162" r="11" fill="#b9d48a"/><circle cx="496" cy="158" r="13" fill="#b9d48a"/>
-      <path class="trail" pathLength="1" d="M402 220c20-30 40-50 60-46s34-12 40-28" stroke="#c0392b" stroke-width="4" stroke-dasharray=".04 .04" fill="none"/></g>
-      <g class="pin"><path d="M0 0c-12-16-16-22-16-30a16 16 0 0 1 32 0c0 8-4 14-16 30z" fill="#d9443a" stroke="#7a1f1a" stroke-width="2"/><circle cx="0" cy="-30" r="6" fill="#fff"/></g>`, 185));
-    play(s.querySelector('.map'), [{ opacity: 0, transform: 'scale(.15,1)' }, { opacity: 1, transform: 'scale(.45,1)', offset: .08 }, { opacity: 1, transform: 'scale(.45,1)', offset: .12 }, { opacity: 1, transform: 'scale(1.04,1)', offset: .2 }, { opacity: 1, transform: 'none', offset: .24 }, { opacity: 1, transform: 'none', offset: .9 }, { opacity: 0, transform: 'scale(.9)' }], 3600);
-    const trail = s.querySelector('.trail'); trail.style.strokeDasharray = 'none';
-    play(trail, [{ strokeDasharray: '0 1' }, { strokeDasharray: '0 1', offset: .25 }, { strokeDasharray: '1 0', offset: .55 }, { strokeDasharray: '1 0' }], 3600, 0, 'linear');
-    play(s.querySelector('.pin'), [{ opacity: 0, transform: 'translate(502px,40px)' }, { opacity: 0, transform: 'translate(502px,40px)', offset: .52 }, { opacity: 1, transform: 'translate(502px,60px)', offset: .55 }, { opacity: 1, transform: 'translate(502px,148px) scale(1.1,.85)', offset: .63 }, { opacity: 1, transform: 'translate(502px,132px)', offset: .68 }, { opacity: 1, transform: 'translate(502px,148px)', offset: .72 }, { opacity: 1, transform: 'translate(502px,148px)', offset: .9 }, { opacity: 0, transform: 'translate(502px,148px)' }], 3600, 0, 'cubic-bezier(.5,0,.7,1)');
-    look(2600, 200); snap(2600, 1000);
-    return 3700;
+      <path class="trail" pathLength="1" d="M402 220c20-30 40-50 60-46s34-12 40-28" stroke="#c0392b" stroke-width="4" fill="none" stroke-linecap="round"/></g>
+      <g class="fx-pin"><path d="M0 0c-12-16-16-22-16-30a16 16 0 0 1 32 0c0 8-4 14-16 30z" fill="#d9443a" stroke="#7a1f1a" stroke-width="2"/><circle cx="0" cy="-30" r="6" fill="#fff"/></g>`, 185));
+    play(s.querySelector('.map'), [{ opacity: 0, transform: 'scale(.15,1)' }, { opacity: 1, transform: 'scale(.5,1)', offset: .05 }, { opacity: 1, transform: 'scale(1.03,1)', offset: .11, easing: 'cubic-bezier(.2,.8,.3,1)' },
+      { opacity: 1, transform: 'none', offset: .14 }, { opacity: 1, transform: 'none', offset: .9 }, { opacity: 0, transform: 'scale(.92)', offset: .96 }, { opacity: 0 }], T);
+    play(s.querySelector('.trail'), [{ strokeDasharray: '0 1' }, { strokeDasharray: '0 1', offset: .14 }, { strokeDasharray: '1 0', offset: .34 }, { strokeDasharray: '1 0' }], T, 0, 'linear');
+    play(s.querySelector('.fx-pin'), [{ opacity: 0, transform: 'translate(502px,40px)' }, { opacity: 0, transform: 'translate(502px,40px)', offset: .33 }, { opacity: 1, transform: 'translate(502px,60px)', offset: .35 },
+      { opacity: 1, transform: 'translate(502px,148px) scale(1.1,.85)', offset: .4, easing: 'cubic-bezier(.5,0,.9,.5)' }, { opacity: 1, transform: 'translate(502px,136px)', offset: .43, easing: 'cubic-bezier(.2,.6,.4,1)' },
+      { opacity: 1, transform: 'translate(502px,148px)', offset: .46, easing: 'cubic-bezier(.5,0,.9,.5)' }, { opacity: 1, transform: 'translate(502px,148px)', offset: .9 }, { opacity: 0, transform: 'translate(502px,148px)', offset: .96 }, { opacity: 0 }], T, 0, 'linear');
+    /* he raises the binoculars: both lenses go on his eyes, (221, 211) and (306, 211); he looks left and right */
+    const AB = [76.65, 384.55], EYES = { p: [263.5, 218], r: 14.4, s: 1.75, g: 1 };
+    inHand(c, 'him', '.p-binoculars', AB, [30, 398], [{ t: .06, g: 0 }, { t: .19, ...EYES, ease: 'out', via: [260, 340] }, { t: .44, ...EYES }, { t: .54, p: AB, r: 0, s: 1, g: 0, via: [260, 340] }], T);
+    /* then she takes a photo of him: the viewfinder (776, 313) goes to her left eye (594, 250), a flash, a polaroid drops out */
+    const AC = [776, 313], LENS = [805, 344], SHOT = .66, FACE = { p: [594, 250], r: -4, s: 1.25, g: 1 };
+    const cam = inHand(c, 'her', '.p-camera', AC, [848, 345], [{ t: .46, g: 0 }, { t: .58, ...FACE, ease: 'out', via: [710, 345] }, { t: SHOT - .01, ...FACE },
+      { t: SHOT + .015, p: [594, 252], r: -6, s: 1.21, ease: 'out' }, { t: SHOT + .06, ...FACE, ease: 'soft' }, { t: .8, ...FACE }, { t: .91, p: AC, r: 0, s: 1, g: 0, via: [710, 345] }], T);
+    const lens = spot(AC, LENS, at(cam, SHOT)), slot = spot(AC, [802, 374], at(cam, SHOT));
+    const fx = svgFx(c, `<defs><radialGradient id="flash-g"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fffbe8" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe8" stop-opacity="0"/></radialGradient>
+      <linearGradient id="pola-g" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#9cc4e4"/><stop offset=".55" stop-color="#5d86b0"/><stop offset="1" stop-color="#e8b26a"/></linearGradient></defs>
+      <g class="pola"><rect x="-26" y="-30" width="52" height="60" rx="3" fill="#fffaf0" stroke="#d8cfbf" stroke-width="2"/><rect x="-20" y="-24" width="40" height="38" fill="#2b2b2e"/>
+      <rect class="dev" x="-20" y="-24" width="40" height="38" fill="url(#pola-g)" opacity="0"/><circle cx="-6" cy="-9" r="6" fill="#7fbf4a" class="dev" opacity="0"/><circle cx="7" cy="-7" r="5" fill="#e9772a" class="dev" opacity="0"/></g>
+      <circle class="flash" cx="${lens[0]}" cy="${lens[1]}" r="40" fill="url(#flash-g)" style="transform-origin:${lens[0]}px ${lens[1]}px" opacity="0"/>`);
+    play(fx.querySelector('.flash'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(.3)', offset: SHOT }, { opacity: 1, transform: 'scale(2.4)', offset: SHOT + .012 },
+      { opacity: 0, transform: 'scale(4.5)', offset: SHOT + .1, easing: 'cubic-bezier(.2,.6,.4,1)' }, { opacity: 0 }], T, 0, 'linear');
+    const [px, py] = slot, pose = (x, y, r, sc = 1) => `translate(${x}px,${y}px) rotate(${r}deg) scale(${sc})`;
+    play(fx.querySelector('.pola'), [{ opacity: 0, transform: pose(px, py - 20, 0, .7) }, { opacity: 0, transform: pose(px, py - 20, 0, .7), offset: SHOT + .02 },
+      { opacity: 1, transform: pose(px, py + 22, 2), offset: SHOT + .07, easing: 'cubic-bezier(.3,.7,.4,1)' }, { opacity: 1, transform: pose(px + 40, py + 70, 14), offset: SHOT + .17, easing: 'cubic-bezier(.4,0,.6,1)' },
+      { opacity: 1, transform: pose(px + 62, py + 104, 20), offset: .9, easing: 'cubic-bezier(.4,0,.6,1)' }, { opacity: 0, transform: pose(px + 66, py + 112, 22), offset: .96 }, { opacity: 0 }], T, 0, 'linear');
+    fx.querySelectorAll('.dev').forEach(d => play(d, [{ opacity: 0 }, { opacity: 0, offset: SHOT + .08 }, { opacity: 1, offset: .88 }, { opacity: 1 }], T, 0, 'linear'));
+    body(q('.who.him'), [{ t: .2 }, { t: .26, r: -6 }, { t: .31, r: -6 }, { t: .38, r: 6, ease: 'soft' }, { t: .43, r: 6 }, { t: .5, ...REST },
+      { t: .58, r: 4, sx: 1.02, sy: .98 }, { t: SHOT, r: 4 }, ...hop(SHOT + .04, .14, 12).map(k => ({ ...k, r: 4 })), { t: .86, r: 2 }], T);
+    /* they hop together: their hands are joined, so neither goes up alone */
+    body(q('.who.her'), [{ t: .1 }, { t: .2, r: -3, ease: 'soft' }, { t: .44, r: -3 }, { t: .52, ...REST }, { t: .58, r: -2 }, { t: SHOT, r: -2 }, ...hop(SHOT + .04, .14, 12).map(k => ({ ...k, r: -2 })), { t: .86, r: -2 }], T);
+    return T;
   },
-  sofa(c, who) {
-    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her');
-    const sink = (el, deg, ms, deep) => play(el, [{ transform: 'none' }, { transform: `translateY(${deep ? 9 : 6}%) scale(1.04,.93)`, offset: .2 }, { transform: `translateY(${deep ? 5 : 3}%) rotate(${deg}deg)`, offset: .42 }, { transform: `translateY(${deep ? 5 : 3}%) rotate(${deg}deg)`, offset: .78 }, { transform: 'none' }], ms);
-    if (who === 'both') { sink(him, 6, 2600, true); sink(her, -6, 2600, true); return 2600; }
-    sink(him, who === 'him' ? 7 : 3, 2000); sink(her, who === 'her' ? -7 : -3, 2000);
-    return 2000;
+  sofa(c) {
+    const T = 2800, q = s => c.querySelector(s);
+    /* they sink into the cushions, lean together and stay there a moment */
+    const sink = dir => [{ t: .04 }, { t: .18, y: 22, sx: 1.05, sy: .92, ease: 'in' }, { t: .32, y: 14, r: dir * 6, sx: 1, sy: 1, ease: 'back' }, { t: .76, y: 14, r: dir * 6 }, { t: .9, y: -3, r: 0, ease: 'io' }];
+    body(q('.who.him'), sink(1), T); body(q('.who.her'), sink(-1), T);
+    return T;
   },
 };
 /* stepping forward: a big copy over the page (the small one waits, hidden, in its place), then back into place */
@@ -3239,9 +3355,9 @@ function endAct() {
   if (!acting) return;
   clearTimeout(acting.timer); acting.ov.remove(); acting.c.style.visibility = ''; acting = null;
 }
-function act(c, held, x) {
+function act(c) {
   const art = c.dataset.dressed;
-  if (calm()) { if (art === 'sofa') hearts(c, held ? 10 : 3); return; }
+  if (calm()) { if (art === 'sofa') hearts(c, 4); return; }
   if (acting || !SCENES[art]) return;
   const r0 = c.getBoundingClientRect(); if (!r0.width) return;
   const w = Math.min(innerWidth - 16, 600), h = w * 454 / 871;
@@ -3255,30 +3371,31 @@ function act(c, held, x) {
   const from = r => `translate(${r.left - left}px,${r.top - top}px) scale(${r.width / w})`;
   c.style.visibility = 'hidden';
   acting = { ov, c };
-  const IN = 450, OUT = 420, who = held ? 'both' : x < HIM_UPTO ? 'him' : 'her';
-  big.animate([{ transform: from(r0) }, { transform: 'none' }], { duration: IN, easing: 'cubic-bezier(.2,.9,.25,1.08)', fill: 'both' });
-  scrim.animate([{ opacity: 0 }, { opacity: .97 }], { duration: IN, fill: 'both' });
+  const IN = 480, OUT = 440;
+  big.animate([{ transform: from(r0) }, { transform: 'none' }], { duration: IN, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'both' });
+  scrim.animate([{ opacity: 0 }, { opacity: .97 }], { duration: IN, easing: 'ease-out', fill: 'both' });
   const me = acting;
   me.timer = setTimeout(() => {
     if (acting !== me) return;
-    const ms = SCENES[art](big, who);
-    if (art === 'sofa') hearts(big, held ? 10 : 4);
+    const ms = SCENES[art](big);
+    if (art === 'sofa') me.timer2 = setTimeout(() => acting === me && hearts(big, 6), 500);
     me.timer = setTimeout(() => {
       if (acting !== me) return;
-      big.animate([{ transform: 'none' }, { transform: from(c.getBoundingClientRect()) }], { duration: OUT, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'both' });
-      scrim.animate([{ opacity: .97 }, { opacity: 0 }], { duration: OUT, fill: 'both' });
+      big.animate([{ transform: 'none' }, { transform: from(c.getBoundingClientRect()) }], { duration: OUT, easing: 'cubic-bezier(.64,0,.78,0)', fill: 'both' });
+      scrim.animate([{ opacity: .97 }, { opacity: 0 }], { duration: OUT, easing: 'ease-in', fill: 'both' });
       me.timer = setTimeout(endAct, OUT);
-    }, ms + 150);
+    }, ms + 120);
   }, IN);
 }
-function cheer(c, held, x) {
-  if (c.dataset.dressed) { act(c, held, x); return; }
+/* a tap and a hold do the same */
+function cheer(c) {
+  if (c.dataset.dressed) { act(c); return; }
   if (!calm()) {
     const moves = ['hop', 'sway', 'squish'];
     c.classList.remove('alive', ...moves.map(m => 'a-' + m)); void c.offsetWidth;
-    c.classList.add('alive', 'a-' + (held ? 'hop' : moves[Math.floor(Math.random() * moves.length)]));
+    c.classList.add('alive', 'a-' + moves[Math.floor(Math.random() * moves.length)]);
   }
-  hearts(c, held ? 10 : 3);
+  hearts(c, 3);
 }
 (function wireCouple() {
   const PAIR = '#stage .couple, #mast-art .couple, .profile .couple';
@@ -3286,16 +3403,13 @@ function cheer(c, held, x) {
   document.addEventListener('pointerdown', e => {
     const c = e.target.closest && e.target.closest(PAIR); if (!c || e.button > 0) return;
     down = { c, x: e.clientX, y: e.clientY, held: false };
-    down.timer = setTimeout(() => { if (down) { down.held = true; cheer(down.c, true); } }, 480);
+    down.timer = setTimeout(() => { if (down) { down.held = true; cheer(down.c); } }, 480);
   });
   const drop = () => { if (down) clearTimeout(down.timer); down = null; };
   document.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) drop(); }, { passive: true });
   document.addEventListener('pointercancel', drop);
   document.addEventListener('pointerup', e => {
-    if (down && !down.held && e.target.closest && e.target.closest(PAIR) === down.c) {
-      const r = down.c.getBoundingClientRect();
-      cheer(down.c, false, r.width ? (e.clientX - r.left) / r.width : 0);
-    }
+    if (down && !down.held && e.target.closest && e.target.closest(PAIR) === down.c) cheer(down.c);
     drop();
   });
   document.addEventListener('animationend', e => { if (e.target.classList && e.target.classList.contains('alive')) e.target.classList.remove('alive', 'a-hop', 'a-sway', 'a-squish'); });

@@ -185,25 +185,31 @@ const FAKE = `(() => {
       ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
       await d.ctx.close();
     }
-    // the drawings come alive: tap him or her, hold for both, and that one steps forward big over the page and uses what they hold
+    // the drawings come alive: a tap or a hold steps them forward, big over the page, and both use what they hold (one scene per page)
     {
       const m = world();
       const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
       /* is anything running on this piece of the big copy, or inside it */
       const moving = sel => d.evaluate(s => { const e = document.querySelector('.act .couple ' + s); return !!e && [e, ...e.querySelectorAll('*')].some(x => x.getAnimations().some(a => a.playState === 'running')); }, sel);
+      /* what the scene is: how many animations, on which pieces */
+      const scene = () => d.evaluate(() => { const a = document.querySelector('.act'); if (!a) return null; const as = a.getAnimations({ subtree: true });
+        return { n: as.length, on: [...new Set(as.map(x => x.effect.target && (x.effect.target.getAttribute('class') || '').split(' ').filter(c => c.startsWith('p-') || c === 'who').join(' ')).filter(Boolean))].sort().join(',') }; });
+      /* the outer arms stretch with the reach, never to a stub or a rubber band */
+      const reach = () => d.evaluate(() => [...document.querySelectorAll('.act .p-arm-him, .act .p-arm-her')].flatMap(e => e.getAnimations().flatMap(a => a.effect.getKeyframes().map(k => +((k.transform || '').match(/scaleX\(([\d.]+)\)/) || [0, 1])[1]))));
       const tapAt = async (fx, hold) => {
         const r = await (await d.$('#stage .couple')).boundingBox();
         await d.mouse.move(r.x + r.width * fx, r.y + r.height * .55); await d.mouse.down(); await wait(hold ? 650 : 60); await d.mouse.up();
-        await wait(hold ? 450 : 700);   // past the step forward (450 ms)
+        await wait(hold ? 450 : 700);   // past the step forward (480 ms)
       };
-      const offStage = () => d.waitForFunction(() => !document.querySelector('.act') && getComputedStyle(document.querySelector('#stage .couple')).visibility === 'visible', null, { timeout: 7000 }).then(() => true, () => false);
+      const offStage = () => d.waitForFunction(() => !document.querySelector('.act') && getComputedStyle(document.querySelector('#stage .couple')).visibility === 'visible', null, { timeout: 8000 }).then(() => true, () => false);
+      const LIMBS = ['arm-him', 'arm-her', 'hand-him', 'hand-her'];
       const SECTIONS = [
         ['#/', 'beret', ['beret-body-him', 'beret-body-her', 'beret-him', 'beret-her'], '.p-beret-him', '.p-beret-her'],
-        ['#/shows', 'shows', ['body-him', 'body-her', 'remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2'], '.p-remote', '.grp-pickle'],
-        ['#/books', 'glasses', ['body-him', 'body-her', 'glasses-him', 'glasses-her'], '.p-glasses-him', '.p-glasses-her'],
-        ['#/notes', 'notes', ['body-him', 'body-her', 'notepad', 'pencil'], '.p-notepad', '.p-pencil'],
-        ['#/map', 'travel', ['body-him', 'body-her', 'binoculars', 'camera'], '.p-binoculars', '.p-camera'],
-        ['#/us', 'sofa', ['sofa-back', 'body-him', 'body-her', 'sofa-front'], '.who.him', '.who.her'],
+        ['#/shows', 'shows', ['body-him', 'body-her', ...LIMBS, 'remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2'], '.p-remote', '.grp-pickle'],
+        ['#/books', 'glasses', ['body-him', 'body-her', ...LIMBS, 'glasses-him', 'glasses-her'], '.p-glasses-him', '.p-glasses-her'],
+        ['#/notes', 'notes', ['body-him', 'body-her', ...LIMBS, 'notepad', 'pencil'], '.p-notepad', '.p-pencil'],
+        ['#/map', 'travel', ['body-him', 'body-her', ...LIMBS, 'binoculars', 'camera'], '.p-binoculars', '.p-camera'],
+        ['#/us', 'sofa', ['sofa-back', 'body-him', 'body-her', ...LIMBS, 'sofa-front'], '.who.him', '.who.her'],
       ];
       for (const [hash, art, parts, him, her] of SECTIONS) {
         await d.goto(BASE + hash, { waitUntil: 'networkidle' }); await wait(700);
@@ -217,32 +223,34 @@ const FAKE = `(() => {
         await tapAt(.3);
         const big = await d.evaluate(() => { const c = document.querySelector('.act .couple'); return c && { art: c.dataset.dressed, w: c.getBoundingClientRect().width, hidden: getComputedStyle(document.querySelector('#stage .couple')).visibility === 'hidden' }; });
         ok(big && big.art === art && big.w > r0.width * 1.3 && big.hidden, `${art}: a tap steps them forward, bigger (${big && Math.round(big.w)} px from ${Math.round(r0.width)}), while the small one waits hidden`);
-        ok(await moving(him), `${art}: a tap on him moves ${him}`);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-him.png` });
-        ok((await d.$('.hearts')) === null || art === 'sofa', `${art}: ${art === 'sofa' ? 'hearts on the sofa' : 'no hearts here'}`);
+        ok(await moving(him) && await moving(her) && await moving('.who.him') && await moving('.who.her'), `${art}: a tap plays the whole scene: ${him} and ${her} both move`);
+        if (art !== 'sofa') ok(await d.$('.act .fx-svg') !== null, `${art}: the scene brings out what they share`);
+        const tap = await scene(), k = await reach();
+        if (['shows', 'notes', 'travel'].includes(art)) ok(k.length && Math.min(...k) >= .7 && Math.max(...k) <= 1.6, `${art}: the arms reach without shrinking to a stub or stretching like rubber (${k.length ? Math.min(...k).toFixed(2) + '-' + Math.max(...k).toFixed(2) : 'none'})`);
+        if (art === 'shows') ok(await d.evaluate(() => ['him', 'her'].every(w => document.querySelectorAll(`.act .who.${w} > .fx-glow.${w}`).length === 4)), 'shows: the TV light falls on each of them, inside their own body');
+        await wait(art === 'sofa' ? 600 : 900);   // the sofa's hearts come half a second into the scene
+        await d.screenshot({ path: shots + ename + `-alive-${art}.png` });
+        ok(art === 'sofa' ? await d.$$eval('.hearts i', l => l.length) === 6 : (await d.$('.hearts')) === null, `${art}: ${art === 'sofa' ? 'six hearts on the sofa' : 'no hearts here'}`);
         ok(await offStage(), `${art}: then they step back into place`);
-        await tapAt(.75);
-        ok(await moving(her), `${art}: a tap on her moves ${her}`);
-        await wait(300);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-her.png` });
+        if (art === 'sofa') await d.waitForFunction(() => !document.querySelector('.hearts'), null, { timeout: 5000 }).catch(() => {});
+        await tapAt(.75, true);
+        const hold = await scene();
+        ok(hold && tap && hold.n === tap.n && hold.on === tap.on, `${art}: a hold plays exactly the same scene as a tap (${tap && tap.n} animations, ${hold && hold.n} on hold)`);
         ok(await offStage(), `${art}: and back again`);
-        await tapAt(.5, true);
-        ok(await moving('.who.him') && await moving('.who.her'), `${art}: holding moves both`);
-        if (art !== 'sofa') ok(await d.$('.act .fx-svg') !== null, `${art}: holding brings out the thing they share`);
-        await wait(900);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-both.png` });
-        if (art === 'sofa') ok(await d.$$eval('.hearts i', l => l.length) === 10, 'sofa: holding, a bigger burst of hearts');
-        ok(await offStage(), `${art}: then they stand still again`);
       }
       ok(d.url().endsWith('#/us'), 'tapping never changed the page');
       // changing page while they act puts them straight back
       await tapAt(.3); await d.evaluate(() => { location.hash = '#/film'; }); await wait(500);
       ok(await d.evaluate(() => !document.querySelector('.act') && getComputedStyle(document.querySelector('#stage .couple')).visibility === 'visible'), 'leaving the page mid-scene ends it');
-      // the profile's plain pair: a hop and hearts, as before
+      // the profile's plain pair: a tap and a hold both give a little move and three hearts
       await d.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(700);
       await d.waitForFunction(() => !document.querySelector('.hearts'), null, { timeout: 5000 }).catch(() => {});   // the sofa's last hearts fade first
       await d.click('.profile .couple'); await wait(250);
-      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3 && !(await d.$('.act')), 'profile: a hop and three hearts');
+      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3 && !(await d.$('.act')), 'profile: a tap, a little move and three hearts');
+      await d.waitForFunction(() => !document.querySelector('.hearts'), null, { timeout: 5000 }).catch(() => {});
+      const pp = await (await d.$('.profile .couple')).boundingBox();
+      await d.mouse.move(pp.x + pp.width / 2, pp.y + pp.height / 2); await d.mouse.down(); await wait(650); await d.mouse.up(); await wait(150);
+      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3 && !(await d.$('.act')), 'profile: a hold does the same');
       await wait(2500);
       await d.ctx.close();
       // on a phone, the drawing in the header; with reduced motion, nothing moves but the sofa's hearts still show
@@ -259,7 +267,7 @@ const FAKE = `(() => {
       await ph.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(700);
       const pu = await (await ph.$('#mast-art .couple')).boundingBox();
       await ph.mouse.click(pu.x + pu.width * .5, pu.y + pu.height * .5); await wait(250);
-      ok(await ph.$$eval('.hearts i', l => l.length) === 3 && !(await ph.$('.act')), 'and on the sofa the hearts only fade in and out');
+      ok(await ph.$$eval('.hearts i', l => l.length) === 4 && !(await ph.$('.act')), 'and on the sofa the hearts only fade in and out');
       const errs = [...d.errors, ...ph.errors];
       ok(!errs.length, 'no page errors ' + errs.join(' | '));
       await ph.ctx.close();

@@ -111,13 +111,22 @@ The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
 Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
 
-On each section, tapping the drawing (him, her, or holding for both) brings a big copy forward over the page. That one uses what
-they hold, then the copy goes back into place. The scenes are `SCENES` in `app.js`. For that,
-`art/source/parts.py` cuts each prop out of its drawing as a picture of its own, in `art/parts/`, by comparing the drawing with the
-plain pair. It also splits the pair into him and her (`body-*`, `beret-body-*`, at `SPLIT`) so each can move alone, and cuts the
-sofa in two around them. Run it after `frame.py` and `sofa.py` whenever a drawing changes; it prints
-each prop's box, for the transform-origins in `style.css`. A new prop needs a line in its `PROPS`, in `PARTS` in `app.js`, and its
-rules in `style.css` next to the others.
+On each section, a tap or a hold on the drawing brings a big copy forward over the page, where both of them use what they hold
+(one scene per section; a tap and a hold play the same thing). Then the copy goes back into place. The scenes are `SCENES` in
+`app.js`. Each scene moves a thing by saying which point of it goes where, turned and scaled (`inHand`, `free`); the outer arm
+turns at the shoulder and stretches to the hand, which holds the thing at a grip point. Points are in the drawing's own frame
+(871 x 454) and the ones measured on her drawings are listed above `SCENES`.
+
+`art/source/parts.py` makes the pieces, in `art/parts/`:
+- Each prop, cut out of its drawing by comparing it with the plain pair (`PROPS`). A prop that sat in a hand is mended (`HELD`):
+  the fingers that crossed it are taken out and its own colour painted in.
+- Him and her apart (`body-*`, `beret-body-*`, split at `SPLIT`, through their joined hands), so each can move alone. Both turn
+  about their joined hands, so the hands stay together.
+- Their outer arms and hands (`arm-*`, `hand-*`, from `ARMS`), so they can reach. Films keeps its arms in the body.
+- The sofa in two, around them.
+
+Run it after `frame.py` and `sofa.py` whenever a drawing changes. It prints each prop's box, for the transform-origins in
+`style.css`. A new prop needs a line in its `PROPS`, in `PARTS` in `app.js`, and its rules in `style.css` next to the others.
 
 The app icon is her drawing of two cats in a heart, `art/source/icon-cats.jpg`, put on the page's cream by `art/source/icon.py` (it writes `icon.png`). After changing it, bump `icon.png?v=` in `index.html`, `manifest.webmanifest` and `sw.js`. A phone that already has the app on its home screen keeps the old icon until the app is removed and added again.
 
