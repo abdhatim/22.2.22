@@ -664,6 +664,7 @@ function route() {
   stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us' || r.v === 'map'));
   /* on a phone the same drawing sits in the masthead, between 22.2.22 and the seal (style.css shows one or the other) */
   const mast = $('#mast-art'); mast.dataset.art = stage.dataset.art; mast.hidden = stage.classList.contains('off');
+  dress($('.couple', stage), stage.dataset.art); dress($('.couple', mast), mast.dataset.art);
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
@@ -3018,8 +3019,12 @@ function updateSeal() {
   b.classList.toggle('face', !!f);
 }
 
-/* the drawings come alive: tap the two of them and they hop, sway or squish, and a few crayon hearts float up;
-   hold them for a bigger burst. Only the pair on a section, in the header and on the profile. */
+/* the drawings come alive. On each section the things they hold are pictures of their own (art/source/parts.py), stacked on
+   the plain pair: tap him and he uses his, tap her and she uses hers, hold them for both. Films: the berets tip, or fly.
+   Shows: he clicks the remote and the TV lights their faces; she bites the pickle. Books: a shine crosses the glasses; held,
+   the glasses slide down their noses. Notebook: he flips a page; her pencil scribbles on his notepad; held, a heart too.
+   Map: he looks around with the binoculars; her camera flashes and a photo drops out; held, a dotted trail between them.
+   Elkanaba: they sink into the sofa and crayon hearts float up. On the profile: a hop and hearts. */
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6c-.4-.3-7.4-4.6-9.2-8.9C1.4 8.4 3.3 5 6.6 5.1c2.2 0 3.9 1.4 5.4 3.4 1.6-2.1 3.3-3.5 5.6-3.4 3.3.1 5 3.6 3.6 6.8-1.9 4.2-8.8 8.4-9.2 8.7z"/></svg>';
 const HEART_INK = ['#E4572E', '#F08A24', '#8DB83A', '#E87A8C'];
 function hearts(at, n) {
@@ -3040,7 +3045,45 @@ function hearts(at, n) {
   document.body.appendChild(box);
   setTimeout(() => box.remove(), 2400);
 }
-function cheer(c, big) {
+const PARTS = {
+  beret: ['beret-him', 'beret-her'],
+  shows: ['remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2', 'fx-glow', 'fx-crumbs'],
+  glasses: ['glasses-him', 'glasses-her'],
+  notes: ['notepad', 'pencil', 'fx-ink'],
+  travel: ['binoculars', 'camera', 'fx-flash', 'fx-pola', 'fx-trail'],
+  sofa: ['sofa-back', 'pair', 'sofa-front'],
+};
+/* the pencil's marks on his notepad, along its lines (the pad is drawn tipped 35 degrees), and the dots of the trail */
+const INK = '<svg viewBox="0 0 871 454" preserveAspectRatio="none" aria-hidden="true"><g transform="rotate(-35 100 352)">'
+  + '<path class="sq" pathLength="1" d="M74 344c5-9 9-9 12 0s7 9 11 0 7-9 11 0 7 9 11 0 6-8 10-1"/>'
+  + '<path class="dh" pathLength="1" d="M104 386c-2-7-12-8-13-1-1 6 7 11 13 16 6-5 14-10 13-16-1-7-11-6-13 1z"/></g></svg>';
+const TRAIL = `<svg viewBox="0 0 871 454" preserveAspectRatio="none" aria-hidden="true">${Array.from({ length: 13 }, (_, i) => {
+  const t = (i + 1) / 14, x = 96 + (790 - 96) * t, y = 300 - 290 * Math.sin(Math.PI * t) * (1 - .25 * Math.abs(.5 - t));
+  return `<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="7" style="--i:${i}"/>`;
+}).join('')}</svg>`;
+const FX = { 'fx-crumbs': '<i></i><i></i><i></i><i></i><i></i>', 'fx-ink': INK, 'fx-trail': TRAIL, 'fx-pola': '<i></i>' };
+function dress(c, art) {
+  if (!c || c.dataset.dressed === art) return;
+  c.dataset.dressed = art;
+  c.classList.remove('go-him', 'go-her', 'go-both');
+  c.innerHTML = (PARTS[art] || []).map(p => p.startsWith('fx-') ? `<i class="fx ${p}">${FX[p] || ''}</i>`
+    : `<i class="pt p-${p}">${p.startsWith('glasses') ? '<b class="glint"></b>' : ''}</i>`).join('');
+}
+/* how long each one plays, a tap and a hold, in ms */
+const ACT = { beret: [1300, 2300], shows: [1500, 2700], glasses: [1100, 2600], notes: [1700, 2800], travel: [1800, 2800], sofa: [1000, 1500] };
+const HIM_UPTO = .521;   /* left of the middle of their joined hands is him (art/source/frame.py puts them there on every page) */
+function cheer(c, big, at) {
+  const art = c.dataset.dressed;
+  if (ACT[art]) {
+    if (art === 'sofa') hearts(c, big ? 10 : 3);
+    if (calm()) return;
+    const who = big ? 'both' : at < HIM_UPTO ? 'him' : 'her';
+    clearTimeout(c.goTimer);
+    c.classList.remove('go-him', 'go-her', 'go-both'); void c.offsetWidth;
+    c.classList.add('go-' + who);
+    c.goTimer = setTimeout(() => c.classList.remove('go-' + who), ACT[art][big ? 1 : 0]);
+    return;
+  }
   if (!calm()) {
     const moves = ['hop', 'sway', 'squish'];
     c.classList.remove('alive', ...moves.map(x => 'a-' + x)); void c.offsetWidth;
@@ -3060,7 +3103,10 @@ function cheer(c, big) {
   document.addEventListener('pointermove', e => { if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 10) drop(); }, { passive: true });
   document.addEventListener('pointercancel', drop);
   document.addEventListener('pointerup', e => {
-    if (down && !down.held && e.target.closest && e.target.closest(PAIR) === down.c) cheer(down.c, false);
+    if (down && !down.held && e.target.closest && e.target.closest(PAIR) === down.c) {
+      const r = down.c.getBoundingClientRect();
+      cheer(down.c, false, r.width ? (e.clientX - r.left) / r.width : 0);
+    }
     drop();
   });
   document.addEventListener('animationend', e => { if (e.target.classList && e.target.classList.contains('alive')) e.target.classList.remove('alive', 'a-hop', 'a-sway', 'a-squish'); });

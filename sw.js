@@ -74,7 +74,7 @@ self.addEventListener('push', e => {
   let d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) { d = { body: e.data ? e.data.text() : '' }; }
   e.waitUntil(self.registration.showNotification(d.title || '22.2.22', {
-    body: d.body || '', icon: 'icon.png?v=4', badge: 'icon.png?v=4', tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || './' },
+    body: d.body || '', icon: 'icon.png?v=5', badge: 'icon.png?v=5', tag: d.tag || undefined, renotify: !!d.tag, data: { url: d.url || './' },
   }));
 });
 self.addEventListener('notificationclick', e => {

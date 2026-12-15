@@ -111,6 +111,14 @@ The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
 Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
 
+On each section the things they hold move when you tap them (a tap on him, a tap on her, or holding them for both). For that,
+`art/source/parts.py` cuts each prop out of its drawing as a picture of its own, in `art/parts/`, by comparing the drawing with the
+plain pair, and cuts the sofa in two around them. Run it after `frame.py` and `sofa.py` whenever a drawing changes; it prints
+each prop's box, for the transform-origins in `style.css`. A new prop needs a line in its `PROPS`, in `PARTS` in `app.js`, and its
+rules in `style.css` next to the others.
+
+The app icon is her drawing of two cats in a heart, `art/source/icon-cats.jpg`, put on the page's cream by `art/source/icon.py` (it writes `icon.png`). After changing it, bump `icon.png?v=` in `index.html`, `manifest.webmanifest` and `sw.js`. A phone that already has the app on its home screen keeps the old icon until the app is removed and added again.
+
 To add a new outfit, for example a scarf for Films:
 
 1. Save her drawing as `art/source/couple-scarf.jpg`. Use a plain light background, with both of them side by side, as in the others.

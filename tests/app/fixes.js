@@ -185,37 +185,72 @@ const FAKE = `(() => {
       ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
       await d.ctx.close();
     }
-    // the drawings come alive: a tap, a hold, and calm for reduced motion
+    // the drawings come alive: on each section, tap him, tap her, hold for both; hearts only on Elkanaba (and the profile)
     {
       const m = world();
-      const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
-      const url = d.url();
-      await d.click('#stage .couple'); await wait(250);
-      ok(await d.$eval('#stage .couple', e => e.classList.contains('alive') && /a-(hop|sway|squish)/.test(e.className)), 'a tap on the drawing makes them move');
-      ok(await d.$$eval('.hearts i', l => l.length) === 3, 'and three hearts float up');
-      await wait(2600);
-      ok(await d.$('.hearts') === null && await d.$eval('#stage .couple', e => !e.classList.contains('alive')), 'then the hearts are gone and they stand still');
-      const r = await (await d.$('#stage .couple')).boundingBox();
-      await d.mouse.move(r.x + r.width / 2, r.y + r.height / 2); await d.mouse.down(); await wait(700);
-      ok(await d.$$eval('.hearts i', l => l.length) === 10 && await d.$eval('#stage .couple', e => e.classList.contains('a-hop')), 'holding them: a bigger burst');
-      await d.mouse.up(); await wait(150);
-      ok(await d.$$eval('.hearts i', l => l.length) === 10, 'letting go after a hold adds no more');
-      ok(d.url() === url, 'and the page stays where it was');
-      await d.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(700);
-      await d.click('#stage .couple'); await wait(300);
-      ok(await d.$('.hearts i') !== null, 'on the sofa too');
+      const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
+      /* which piece should be moving: any running animation on it or inside it */
+      const moving = sel => d.$eval('#stage .couple', (c, s) => { const e = c.querySelector(s); return !!e && [e, ...e.querySelectorAll('*')].some(x => x.getAnimations().some(a => a.playState === 'running')); }, sel);
+      const tapAt = async (fx, hold) => {
+        const r = await (await d.$('#stage .couple')).boundingBox();
+        await d.mouse.move(r.x + r.width * fx, r.y + r.height * .55); await d.mouse.down(); await wait(hold ? 650 : 60); await d.mouse.up(); await wait(hold ? 250 : 200);
+      };
+      const SECTIONS = [
+        ['#/', 'beret', ['beret-him', 'beret-her'], '.p-beret-him', '.p-beret-her'],
+        ['#/shows', 'shows', ['remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2'], '.p-remote', '.p-pickle-b1'],
+        ['#/books', 'glasses', ['glasses-him', 'glasses-her'], '.p-glasses-him', '.p-glasses-her'],
+        ['#/notes', 'notes', ['notepad', 'pencil'], '.p-notepad', '.p-pencil'],
+        ['#/map', 'travel', ['binoculars', 'camera'], '.p-binoculars', '.p-camera'],
+        ['#/us', 'sofa', ['sofa-back', 'pair', 'sofa-front'], '.p-pair', '.p-pair'],
+      ];
+      for (const [hash, art, parts, him, her] of SECTIONS) {
+        await d.goto(BASE + hash, { waitUntil: 'networkidle' }); await wait(700);
+        ok(await d.$eval('#stage .couple', (c, ps) => c.dataset.dressed === c.closest('[data-art]').dataset.art && ps.every(p => c.querySelector('.p-' + p)), parts)
+          && await d.$eval('#mast-art .couple', c => c.dataset.dressed === c.closest('[data-art]').dataset.art), `${art}: the drawing is made of its pieces, on the stage and in the header`);
+        const urls = await d.$eval('#stage .couple', c => [...c.querySelectorAll('.pt')].flatMap(e => [getComputedStyle(e).getPropertyValue('--pd'), getComputedStyle(e).getPropertyValue('--pn')]).map(v => (v.match(/url\(["']?([^"')]+)/) || [])[1]).filter(Boolean));
+        const bad = [];
+        for (const u of new Set(urls)) { const st = await d.evaluate(async x => (await fetch(x)).status, u); if (st !== 200) bad.push(u + ' ' + st); }
+        ok(urls.length >= parts.length && !bad.length, `${art}: every piece's picture loads ${bad.join(', ')}`);
+        await tapAt(.3);
+        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-him')) && await moving(him), `${art}: a tap on him moves ${him}`);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-him.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
+        ok((await d.$('.hearts')) === null || art === 'sofa', `${art}: ${art === 'sofa' ? 'hearts on the sofa' : 'no hearts here'}`);
+        await wait(2000);
+        await tapAt(.75);
+        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-her') && !c.classList.contains('go-him')) && await moving(her), `${art}: a tap on her moves ${her}`);
+        await wait(300);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-her.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
+        await wait(1800);
+        await tapAt(.5, true);
+        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-both')) && await moving(him) && await moving(her), `${art}: holding moves both`);
+        await wait(400);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-both.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
+        if (art === 'sofa') ok(await d.$$eval('.hearts i', l => l.length) === 10, 'sofa: holding, a bigger burst of hearts');
+        await wait(3000);
+        ok(await d.$eval('#stage .couple', c => !/go-/.test(c.className)), `${art}: then they stand still again`);
+      }
+      ok(d.url().endsWith('#/us'), 'tapping never changed the page');
+      // the profile's plain pair: a hop and hearts, as before
+      await d.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(700);
+      await d.click('.profile .couple'); await wait(250);
+      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3, 'profile: a hop and three hearts');
       await wait(2500);
       await d.ctx.close();
-      const ph = await m.page(b, A, { viewport: { width: 320, height: 700 } }); await ph.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(ph);
+      // on a phone, the drawing in the header; with reduced motion, nothing moves but the sofa's hearts still show
+      const ph = await m.page(b, A, { viewport: { width: 320, height: 700 } }); await ph.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(ph);
       const pr = await (await ph.$('#mast-art .couple')).boundingBox();
-      await ph.mouse.move(pr.x + pr.width / 2, pr.y + pr.height / 2); await ph.mouse.down(); await wait(700); await ph.mouse.up(); await wait(350);
-      ok(await ph.$$eval('.hearts i', l => l.length) === 10, 'on a phone, the drawing in the header');
-      await ph.screenshot({ path: shots + ename + '-hearts.png' });
-      ok(await ph.$$eval('.hearts i', l => l.every(h => { const b = h.getBoundingClientRect(); return b.left >= -40 && b.right <= innerWidth + 40; })), 'the hearts stay about on screen at 320 px');
-      await wait(2500);
+      await ph.mouse.click(pr.x + pr.width * .3, pr.y + pr.height * .5); await wait(250);
+      ok(await ph.$eval('#mast-art .couple', c => c.classList.contains('go-him')), 'on a phone, the drawing in the header plays too');
+      await wait(400);
+      await ph.screenshot({ path: shots + ename + '-alive-phone.png', clip: { x: 0, y: 0, width: 320, height: 120 } });
+      await wait(1500);
       await ph.emulateMedia({ reducedMotion: 'reduce' });
-      await ph.click('#mast-art .couple'); await wait(250);
-      ok(await ph.$eval('#mast-art .couple', e => !e.classList.contains('alive')) && await ph.$$eval('.hearts i', l => l.length) === 3, 'with reduced motion: they keep still, the hearts only fade in and out');
+      await ph.mouse.click(pr.x + pr.width * .7, pr.y + pr.height * .5); await wait(250);
+      ok(await ph.$eval('#mast-art .couple', c => !/go-/.test(c.className)), 'with reduced motion: they keep still');
+      await ph.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(700);
+      const pu = await (await ph.$('#mast-art .couple')).boundingBox();
+      await ph.mouse.click(pu.x + pu.width * .5, pu.y + pu.height * .5); await wait(250);
+      ok(await ph.$$eval('.hearts i', l => l.length) === 3 && await ph.$eval('#mast-art .couple', c => !/go-/.test(c.className)), 'and on the sofa the hearts only fade in and out');
       const errs = [...d.errors, ...ph.errors];
       ok(!errs.length, 'no page errors ' + errs.join(' | '));
       await ph.ctx.close();

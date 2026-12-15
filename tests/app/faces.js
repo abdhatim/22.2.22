@@ -60,14 +60,17 @@ const wait = ms => new Promise(r => setTimeout(r, ms));
       await pa.setViewportSize({ width: vw, height: vh });
       await pa.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(400);
       const g = await pa.$eval(sel, e => {
-        const r = e.getBoundingClientRect(), s = getComputedStyle(e, '::before'), own = getComputedStyle(e).backgroundImage;
-        return { own, img: s.backgroundImage, left: parseFloat(s.left) / r.width, width: parseFloat(s.width) / r.width, height: parseFloat(s.height) / r.height };
+        const r = e.getBoundingClientRect(), own = getComputedStyle(e).backgroundImage;
+        const box = q => { const x = e.querySelector(q); if (!x) return {}; const b = x.getBoundingClientRect(); return { img: getComputedStyle(x).backgroundImage, left: (b.left - r.left) / r.width, width: b.width / r.width, height: b.height / r.height }; };
+        return { own, back: box('.p-sofa-back'), pair: box('.p-pair'), front: box('.p-sofa-front') };
       });
-      ok(g.own === 'none' && /couple-sofa\.webp/.test(g.img), `at ${vw} px Elkanaba shows the sofa picture instead (${g.img.slice(-30)})`);
-      ok(Math.abs(g.left + .12974) < .002 && Math.abs(g.width - 1.25144) < .002 && Math.abs(g.height - 1.05066) < .002, `and it sits on the frame the way sofa.py drew it: ${JSON.stringify(g)}`);
+      ok(g.own === 'none' && /sofa-back\.webp/.test(g.back.img) && /sofa-front\.webp/.test(g.front.img) && /couple-plain\.webp/.test(g.pair.img),
+        `at ${vw} px Elkanaba shows the sofa, cut round the two of them (${JSON.stringify([g.back.img, g.pair.img, g.front.img].map(x => (x || '').slice(-22)))})`);
+      ok([g.back, g.front].every(s => Math.abs(s.left + .12974) < .002 && Math.abs(s.width - 1.25144) < .002 && Math.abs(s.height - 1.05066) < .002)
+        && Math.abs(g.pair.left) < .002 && Math.abs(g.pair.width - 1) < .002, `and it sits on the frame the way sofa.py drew it, with them where they always stand: ${JSON.stringify(g)}`);
     }
     await pa.evaluate(() => document.documentElement.dataset.mode = 'evening');
-    ok(await pa.$eval('#stage .couple', e => getComputedStyle(e, '::before').backgroundImage.includes('couple-sofa.webp') && getComputedStyle(e).backgroundImage === 'none'), 'the same sofa picture at night (black hands on the white sofa)');
+    ok(await pa.$eval('#stage .couple', e => /couple-plain\.webp/.test(getComputedStyle(e.querySelector('.p-pair')).backgroundImage) && getComputedStyle(e).backgroundImage === 'none'), 'at night they keep the day picture on the sofa (black hands on the white sofa)');
     await pa.setViewportSize({ width: 390, height: 844 });
     ok(!pa.errors.length && !pb.errors.length, 'no page errors ' + pa.errors.concat(pb.errors));
     console.log(eng.name()); console.log(res.join('\n'));
