@@ -664,7 +664,7 @@ function route() {
   stage.classList.toggle('off', !(r.v === 'list' || r.v === 'notes' || r.v === 'us' || r.v === 'map'));
   /* on a phone the same drawing sits in the masthead, between 22.2.22 and the seal (style.css shows one or the other) */
   const mast = $('#mast-art'); mast.dataset.art = stage.dataset.art; mast.hidden = stage.classList.contains('off');
-  dress($('.couple', stage), stage.dataset.art); dress($('.couple', mast), mast.dataset.art);
+  endAct(); dress($('.couple', stage), stage.dataset.art); dress($('.couple', mast), mast.dataset.art);
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
@@ -3019,12 +3019,16 @@ function updateSeal() {
   b.classList.toggle('face', !!f);
 }
 
-/* the drawings come alive. On each section the things they hold are pictures of their own (art/source/parts.py), stacked on
-   the plain pair: tap him and he uses his, tap her and she uses hers, hold them for both. Films: the berets tip, or fly.
-   Shows: he clicks the remote and the TV lights their faces; she bites the pickle. Books: a shine crosses the glasses; held,
-   the glasses slide down their noses. Notebook: he flips a page; her pencil scribbles on his notepad; held, a heart too.
-   Map: he looks around with the binoculars; her camera flashes and a photo drops out; held, a dotted trail between them.
-   Elkanaba: they sink into the sofa and crayon hearts float up. On the profile: a hop and hearts. */
+/* the drawings come alive. Each section's pair is made of pictures (art/source/parts.py): the two of them apart, and what each
+   holds, so each can move on their own. A tap steps them forward, three times the size, over the page: tap him and he plays,
+   tap her and she plays, hold them for both, then they step back into place. Films: he lifts his beret like a hello, she
+   tips hers; held, a clapperboard snaps and both berets fly. Shows: he points the remote and the TV lights them; she brings
+   the pickle to her mouth and bites, crumbs fly; held, a little TV changes channel with each click while she bites twice.
+   Books: they push their glasses up and they sparkle; held, a book opens between them and they lean in to read.
+   Notebook: he holds his notepad up and flips pages; her pencil writes a scribble in the air; held, she draws a heart.
+   Map: he raises the binoculars to his eyes and looks round; she takes a photo: a flash, and a polaroid drops and develops;
+   held, a map unfolds between them and a pin drops on it. Elkanaba: they sink into the sofa, lean together, hearts float up.
+   On the profile: a hop and hearts. With reduced motion none of this plays (only the sofa's hearts fade in and out). */
 const HEART = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.6c-.4-.3-7.4-4.6-9.2-8.9C1.4 8.4 3.3 5 6.6 5.1c2.2 0 3.9 1.4 5.4 3.4 1.6-2.1 3.3-3.5 5.6-3.4 3.3.1 5 3.6 3.6 6.8-1.9 4.2-8.8 8.4-9.2 8.7z"/></svg>';
 const HEART_INK = ['#E4572E', '#F08A24', '#8DB83A', '#E87A8C'];
 function hearts(at, n) {
@@ -3034,62 +3038,247 @@ function hearts(at, n) {
   const big = n > 4;
   /* near the top of the screen (the header drawing on a phone) they spread wider and rise less, so they stay in sight */
   const room = Math.max(36, r.top + r.height * .45 - 14), lift = v => -Math.round(Math.min(v, room));
+  const grow = Math.max(1, r.width / 300);   /* bigger drawing, bigger hearts that go further */
   for (let i = 0; i < n; i++) {
     const h = document.createElement('i');
-    const spread = (big ? 90 : 34) * (room < 100 ? 1.4 : 1);
-    h.style.cssText = `--dx:${Math.round((Math.random() * 2 - 1) * spread)}px;--dy:${lift((big ? 70 : 55) + Math.random() * (big ? 70 : 30))}px;`
-      + `--rot:${Math.round((Math.random() * 2 - 1) * 28)}deg;--s:${(big ? .8 : .7) + Math.random() * .6};--d:${Math.round(i * (big ? 55 : 110) + Math.random() * 60)}ms;color:${HEART_INK[i % HEART_INK.length]}`;
+    const spread = (big ? 90 : 34) * (room < 100 ? 1.4 : 1) * grow;
+    h.style.cssText = `--dx:${Math.round((Math.random() * 2 - 1) * spread)}px;--dy:${lift(((big ? 70 : 55) + Math.random() * (big ? 70 : 30)) * grow)}px;`
+      + `--rot:${Math.round((Math.random() * 2 - 1) * 28)}deg;--s:${((big ? .8 : .7) + Math.random() * .6) * Math.min(grow, 1.8)};--d:${Math.round(i * (big ? 55 : 110) + Math.random() * 60)}ms;color:${HEART_INK[i % HEART_INK.length]}`;
     h.innerHTML = HEART;
     box.appendChild(h);
   }
   document.body.appendChild(box);
   setTimeout(() => box.remove(), 2400);
 }
+/* who holds what: it moves with them. The jar stands on the floor. */
 const PARTS = {
-  beret: ['beret-him', 'beret-her'],
-  shows: ['remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2', 'fx-glow', 'fx-crumbs'],
-  glasses: ['glasses-him', 'glasses-her'],
-  notes: ['notepad', 'pencil', 'fx-ink'],
-  travel: ['binoculars', 'camera', 'fx-flash', 'fx-pola', 'fx-trail'],
-  sofa: ['sofa-back', 'pair', 'sofa-front'],
+  beret: { body: 'beret-body', him: ['beret-him'], her: ['beret-her'] },
+  shows: { him: ['remote'], her: ['grp-pickle'], free: ['jar'] },
+  glasses: { him: ['glasses-him'], her: ['glasses-her'] },
+  notes: { him: ['notepad'], her: ['pencil'] },
+  travel: { him: ['binoculars'], her: ['camera'] },
+  sofa: { back: ['sofa-back'], front: ['sofa-front'] },
 };
-/* the pencil's marks on his notepad, along its lines (the pad is drawn tipped 35 degrees), and the dots of the trail */
-const INK = '<svg viewBox="0 0 871 454" preserveAspectRatio="none" aria-hidden="true"><g transform="rotate(-35 100 352)">'
-  + '<path class="sq" pathLength="1" d="M74 344c5-9 9-9 12 0s7 9 11 0 7-9 11 0 7 9 11 0 6-8 10-1"/>'
-  + '<path class="dh" pathLength="1" d="M104 386c-2-7-12-8-13-1-1 6 7 11 13 16 6-5 14-10 13-16-1-7-11-6-13 1z"/></g></svg>';
-const TRAIL = `<svg viewBox="0 0 871 454" preserveAspectRatio="none" aria-hidden="true">${Array.from({ length: 13 }, (_, i) => {
-  const t = (i + 1) / 14, x = 96 + (790 - 96) * t, y = 300 - 290 * Math.sin(Math.PI * t) * (1 - .25 * Math.abs(.5 - t));
-  return `<circle cx="${x.toFixed(0)}" cy="${y.toFixed(0)}" r="7" style="--i:${i}"/>`;
-}).join('')}</svg>`;
-const FX = { 'fx-crumbs': '<i></i><i></i><i></i><i></i><i></i>', 'fx-ink': INK, 'fx-trail': TRAIL, 'fx-pola': '<i></i>' };
+const piece = p => p === 'grp-pickle' ? '<i class="grp grp-pickle"><i class="pt p-pickle"></i><i class="pt p-pickle-b1"></i><i class="pt p-pickle-b2"></i></i>'
+  : `<i class="pt p-${p}">${p.startsWith('glasses') ? '<b class="glint"></b>' : ''}</i>`;
 function dress(c, art) {
   if (!c || c.dataset.dressed === art) return;
+  const P = PARTS[art];
+  if (!P) { delete c.dataset.dressed; c.innerHTML = ''; return; }
   c.dataset.dressed = art;
-  c.classList.remove('go-him', 'go-her', 'go-both');
-  c.innerHTML = (PARTS[art] || []).map(p => p.startsWith('fx-') ? `<i class="fx ${p}">${FX[p] || ''}</i>`
-    : `<i class="pt p-${p}">${p.startsWith('glasses') ? '<b class="glint"></b>' : ''}</i>`).join('');
+  const body = P.body || 'body', list = k => (P[k] || []).map(piece).join('');
+  c.innerHTML = list('back') + ['him', 'her'].map(w => `<i class="who ${w}"><i class="pt p-${body}-${w}"></i>${list(w)}</i>`).join('') + list('free') + list('front');
 }
-/* how long each one plays, a tap and a hold, in ms */
-const ACT = { beret: [1300, 2300], shows: [1500, 2700], glasses: [1100, 2600], notes: [1700, 2800], travel: [1800, 2800], sofa: [1000, 1500] };
-const HIM_UPTO = .521;   /* left of the middle of their joined hands is him (art/source/frame.py puts them there on every page) */
-function cheer(c, big, at) {
+const HIM_UPTO = .521;   /* left of the middle of their joined hands is him (art/source/parts.py splits them there) */
+
+/* ---- the scenes: Web Animations on the big copy, in the drawing's own units (its frame is 871 x 454) ---- */
+const EASE = 'cubic-bezier(.3,.7,.3,1)';
+/* the easing goes between keyframes, not over the whole run (that would squeeze every scene into its first half) */
+const play = (el, frames, ms, delay = 0, easing = EASE) => el && el.animate(frames.map(f => 'easing' in f ? f : { ...f, easing }), { duration: ms, delay, fill: 'both' });
+const mv = (x, y, r = 0, s = '') => `translate(${(x / 8.71).toFixed(2)}%,${(y / 4.54).toFixed(2)}%) rotate(${r}deg)${s ? ' ' + s : ''}`;
+const hop = h => [{ transform: 'none' }, { transform: `translateY(-${h}%) scale(.98,1.03)`, offset: .35 }, { transform: 'translateY(0) scale(1.05,.93)', offset: .62 }, { transform: 'scale(.99,1.01)', offset: .8 }, { transform: 'none' }];
+const lean = (deg, hold = .6) => [{ transform: 'none' }, { transform: `rotate(${deg}deg)`, offset: .25 }, { transform: `rotate(${deg}deg)`, offset: hold }, { transform: 'none' }];
+/* the things a scene brings (clapperboard, TV, book, map) float above their heads, twice the size: drawn round (455, cy) */
+const above = (inner, cy) => `<g transform="translate(455 -96) scale(2) translate(-455 -${cy})">${inner}</g>`;
+function svgFx(c, inner) {
+  const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  s.setAttribute('viewBox', '0 0 871 454'); s.setAttribute('preserveAspectRatio', 'none'); s.setAttribute('class', 'fx-svg');
+  s.innerHTML = inner; c.appendChild(s); return s;
+}
+const pop = (el, ms, delay, hold = .75) => play(el, [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 1, transform: 'scale(1.08)', offset: .12 }, { opacity: 1, transform: 'none', offset: .2 }, { opacity: 1, transform: 'none', offset: hold }, { opacity: 0, transform: 'scale(.9)' }], ms, delay);
+const SPARK = (x, y, r = 16) => `<path class="spark" style="transform-origin:${x}px ${y}px" d="M${x} ${y - r}L${x + r * .28} ${y - r * .28}L${x + r} ${y}L${x + r * .28} ${y + r * .28}L${x} ${y + r}L${x - r * .28} ${y + r * .28}L${x - r} ${y}L${x - r * .28} ${y - r * .28}Z"/>`;
+function crumbs(c, x, y, n, delay) {
+  const s = svgFx(c, Array.from({ length: n }, (_, i) => `<circle class="crumb" cx="${x}" cy="${y}" r="${4 + (i % 3) * 2}" fill="${['#7aa83a', '#a8c65a', '#d6e296'][i % 3]}"/>`).join(''));
+  [...s.children].forEach((e, i) => {
+    const a = -Math.PI * (.15 + .7 * i / Math.max(1, n - 1)) + Math.PI, d = 40 + (i * 37) % 50;
+    play(e, [{ opacity: 0, transform: 'none' }, { opacity: 1, transform: 'none', offset: .05 }, { opacity: 1, transform: `translate(${Math.cos(a) * d}px,${-20 - (i * 13) % 30}px)`, offset: .4 }, { opacity: 0, transform: `translate(${Math.cos(a) * d * 1.3}px,${70 + (i * 17) % 40}px)` }], 900, delay, 'cubic-bezier(.2,.6,.5,1)');
+  });
+}
+/* the pencil's tip follows a path while the line draws behind it */
+function writeWith(c, pencil, d, ms, delay, cls = 'ink') {
+  const s = svgFx(c, `<path class="${cls}" pathLength="1" d="${d}"/>`), path = s.firstChild, L = path.getTotalLength();
+  const TIP = [842, 263], n = 48, frames = [{ transform: 'none', offset: 0 }];
+  for (let i = 0; i <= n; i++) { const p = path.getPointAtLength(L * i / n); frames.push({ transform: mv(p.x - TIP[0], p.y - TIP[1], -6), offset: .14 + .66 * i / n }); }
+  frames.push({ transform: 'none', offset: 1 });
+  play(pencil, frames, ms, delay, 'linear');
+  play(path, [{ strokeDashoffset: 1, opacity: 1 }, { strokeDashoffset: 1, offset: .14 }, { strokeDashoffset: 0, offset: .8 }, { strokeDashoffset: 0, opacity: 1, offset: .9 }, { strokeDashoffset: 0, opacity: 0 }], ms, delay, 'linear');
+}
+const SCENES = {
+  beret(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), bh = q('.p-beret-him'), bs = q('.p-beret-her');
+    const lift = () => { play(bh, [{ transform: 'none' }, { transform: mv(-10, -120, -20), offset: .28 }, { transform: mv(-4, -126, -30), offset: .42 }, { transform: mv(-14, -120, -14), offset: .56 }, { transform: mv(-4, -124, -26), offset: .68 }, { transform: 'none', offset: .9 }, { transform: 'none' }], 2300); play(him, [{ transform: 'none' }, { transform: 'rotate(-3deg) scale(1.04,.95)', offset: .3 }, { transform: 'rotate(2deg)', offset: .6 }, { transform: 'none' }], 2300); };
+    const tip = () => { play(bs, [{ transform: 'none' }, { transform: mv(20, -40, 24), offset: .25 }, { transform: mv(-30, -50, -22), offset: .5 }, { transform: mv(10, -20, 14), offset: .7 }, { transform: 'none', offset: .9 }, { transform: 'none' }], 2200); play(her, [{ transform: 'none' }, { transform: 'rotate(7deg)', offset: .25 }, { transform: 'rotate(-6deg)', offset: .5 }, { transform: 'rotate(3deg)', offset: .7 }, { transform: 'none' }], 2200); };
+    if (who === 'him') { lift(); play(her, hop(7), 800, 900); return 2300; }
+    if (who === 'her') { tip(); play(him, lean(4), 1600, 300); return 2200; }
+    /* the clapperboard snaps between them, then both berets fly up, spin and land */
+    const s = svgFx(c, above(`<g class="clap" style="transform-origin:455px 190px">
+      <rect x="398" y="150" width="114" height="80" rx="5" fill="#2b2622"/><path d="M408 172h94M408 192h94M408 212h60" stroke="#efe6d6" stroke-width="4" stroke-linecap="round" opacity=".8"/>
+      <g class="clap-top" style="transform-origin:398px 148px"><rect x="396" y="126" width="118" height="22" rx="4" fill="#2b2622"/>
+      <path d="M410 128l14 18M436 128l14 18M462 128l14 18M488 128l14 18" stroke="#efe6d6" stroke-width="8"/></g>
+      <path class="snap" d="M386 120l-16-14M455 104v-20M524 120l16-14" stroke="#e8b04a" stroke-width="5" stroke-linecap="round" opacity="0"/></g>`, 178));
+    pop(s.querySelector('.clap'), 1300, 0, .8);
+    play(s.querySelector('.clap-top'), [{ transform: 'rotate(-32deg)' }, { transform: 'rotate(-32deg)', offset: .3 }, { transform: 'rotate(0deg)', offset: .38 }, { transform: 'rotate(-20deg)', offset: .55 }, { transform: 'rotate(0deg)', offset: .62 }, { transform: 'rotate(0deg)' }], 1300, 0, 'ease-in');
+    play(s.querySelector('.snap'), [{ opacity: 0 }, { opacity: 0, offset: .37 }, { opacity: 1, offset: .4 }, { opacity: 0, offset: .55 }, { opacity: 1, offset: .63 }, { opacity: 0, offset: .8 }, { opacity: 0 }], 1300, 0, 'linear');
+    const fly = (el, dir, d) => play(el, [{ transform: 'none' }, { transform: mv(dir * 40, -260, dir * 200), offset: .4 }, { transform: mv(dir * 50, -270, dir * 330), offset: .55 }, { transform: mv(0, 8, dir * 360), offset: .85 }, { transform: `rotate(${dir * 360}deg)` }], 1900, d, 'cubic-bezier(.3,.7,.4,1)');
+    fly(bh, -1, 1200); fly(bs, 1, 1320);
+    play(him, hop(6), 700, 2650); play(her, hop(8), 700, 2700);
+    return 3400;
+  },
+  shows(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), remote = q('.p-remote'), pk = q('.grp-pickle');
+    const glow = document.createElement('i'); glow.className = 'fx fx-glow'; c.insertBefore(glow, q('.p-jar'));
+    const click = (times, ms, delay) => {
+      play(remote, [{ transform: 'none' }, { transform: 'rotate(-38deg) translate(2%,-4%)', offset: .15 }, ...Array.from({ length: times }, (_, i) => [{ transform: 'rotate(-44deg) translate(2%,-4%)', offset: .2 + .6 * (i + .5) / times }, { transform: 'rotate(-38deg) translate(2%,-4%)', offset: .2 + .6 * (i + 1) / times }]).flat(), { transform: 'none' }], ms, delay);
+      const s = svgFx(c, [18, 32, 46].map(r => `<path class="signal" d="M${150} ${236 - r}A${r} ${r} 0 0 1 ${150} ${236 + r}"/>`).join(''));
+      [...s.children].forEach((p, i) => play(p, Array.from({ length: times }, (_, k) => [{ opacity: 0, offset: .2 + .6 * k / times }, { opacity: 1, offset: .2 + .6 * (k + .3 + i * .15) / times }, { opacity: 0, offset: .2 + .6 * (k + .9) / times }]).flat().concat([{ opacity: 0, offset: 1 }]), ms, delay, 'linear'));
+    };
+    const tv = (colours, ms, delay) => play(glow, [{ opacity: 0, backgroundColor: colours[0] }, ...colours.map((col, i) => [{ opacity: .17, backgroundColor: col, offset: .2 + .6 * i / colours.length }, { opacity: .07, backgroundColor: col, offset: .2 + .6 * (i + .6) / colours.length }]).flat(), { opacity: 0 }], ms, delay, 'linear');
+    const bite = (bites, ms, delay) => {
+      /* to her mouth (about 640, 280), a bite, chew, back down; the bites stay till they step back */
+      const toMouth = mv(-150, -10, -18);
+      const stops = [{ transform: 'none' }, { transform: toMouth, offset: .22 }];
+      bites.forEach((t, i) => { stops.push({ transform: mv(-162, -12, -22), offset: t }); stops.push({ transform: toMouth, offset: t + .06 }); });
+      stops.push({ transform: toMouth, offset: .75 }, { transform: 'none', offset: .95 }, { transform: 'none' });
+      play(pk, stops, ms, delay);
+      const [whole, b1, b2] = ['.p-pickle', '.p-pickle-b1', '.p-pickle-b2'].map(q);
+      play(whole, [{ opacity: 1 }, { opacity: 1, offset: bites[0] + .02 }, { opacity: 0, offset: bites[0] + .021 }, { opacity: 0 }], ms, delay, 'linear');
+      play(b1, [{ opacity: 0 }, { opacity: 0, offset: bites[0] + .02 }, { opacity: 1, offset: bites[0] + .021 }, ...(bites[1] ? [{ opacity: 1, offset: bites[1] + .02 }, { opacity: 0, offset: bites[1] + .021 }, { opacity: 0 }] : [{ opacity: 1 }])], ms, delay, 'linear');
+      if (bites[1]) play(b2, [{ opacity: 0 }, { opacity: 0, offset: bites[1] + .02 }, { opacity: 1, offset: bites[1] + .021 }, { opacity: 1 }], ms, delay, 'linear');
+      bites.forEach(t => { crumbs(c, 652, 286, 7, delay + ms * t); play(her, [{ transform: 'none' }, { transform: 'scale(1.06,.93)', offset: .3 }, { transform: 'scale(.98,1.03)', offset: .6 }, { transform: 'scale(1.04,.96)', offset: .8 }, { transform: 'none' }], 600, delay + ms * t); });
+    };
+    if (who === 'him') { click(3, 2300, 0); tv(['#7fb4ff', '#ff8cc4', '#8ce69c'], 2300, 0); play(her, hop(6), 700, 500); return 2300; }
+    if (who === 'her') { bite([.36], 2400, 0); play(him, lean(5), 1800, 300); return 2400; }
+    /* a little TV between them changes channel with each click, while she bites twice */
+    const s = svgFx(c, above(`<g class="tv" style="transform-origin:455px 210px"><path d="M432 122l-18-34M478 122l20-34" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/>
+      <rect x="396" y="120" width="118" height="90" rx="12" fill="#8a5a42" stroke="#3a3330" stroke-width="4"/><rect class="screen" x="408" y="131" width="80" height="68" rx="8" fill="#26303f"/>
+      <circle cx="501" cy="146" r="5" fill="#3a3330"/><circle cx="501" cy="166" r="5" fill="#3a3330"/><path d="M414 210l-8 16M496 210l8 16" stroke="#3a3330" stroke-width="5" stroke-linecap="round"/></g>`, 160));
+    pop(s.querySelector('.tv'), 3400, 0, .85);
+    const cols = ['#7fb4ff', '#ff8cc4', '#8ce69c', '#ffcf66', '#7fb4ff'];
+    play(s.querySelector('.screen'), [{ fill: '#26303f' }, ...cols.map((col, i) => [{ fill: '#ffffff', offset: .2 + .6 * i / cols.length }, { fill: col, offset: .2 + .6 * i / cols.length + .03 }]).flat(), { fill: cols[cols.length - 1], offset: .82 }, { fill: '#26303f' }], 3400, 0, 'linear');
+    click(5, 3400, 0); tv(cols, 3400, 0); bite([.3, .58], 3400, 0);
+    return 3400;
+  },
+  glasses(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), gh = q('.p-glasses-him'), gs = q('.p-glasses-her');
+    const s = svgFx(c, SPARK(372, 162, 22) + SPARK(728, 234, 18) + above(`<g class="book" style="transform-origin:455px 205px">
+      <path d="M392 170q31-10 63 6v70q-32-16-63-6z" fill="#8a2f3c"/><path d="M518 170q-31-10-63 6v70q32-16 63-6z" fill="#8a2f3c"/>
+      <path d="M398 168q28-8 57 8v64q-29-14-57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/><path d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fbf6ea" stroke="#bfb3a0" stroke-width="2"/>
+      <path d="M406 184q20-5 40 4M406 198q20-5 40 4M406 212q20-5 40 4M464 188q20-9 40-4M464 202q20-9 40-4M464 216q20-9 40-4" stroke="#c9bda8" stroke-width="2.5" fill="none"/>
+      <path class="leaf" d="M512 168q-28-8-57 8v64q29-14 57-6z" fill="#fffaf0" stroke="#bfb3a0" stroke-width="2" style="transform-origin:455px 205px"/></g>`, 205));
+    const [sh, ss] = s.querySelectorAll('.spark'), book = s.querySelector('.book');
+    const push = (el, ms, delay) => play(el, [{ transform: 'none' }, { transform: 'translateY(6%)', offset: .25 }, { transform: 'translateY(-3%)', offset: .45 }, { transform: 'none', offset: .6 }, { transform: 'none' }], ms, delay);
+    const shine = (g, from, to, ms, delay) => play(g.querySelector('.glint'), [{ left: from, opacity: 0 }, { left: from, opacity: 0, offset: .45 }, { opacity: 1, offset: .55 }, { opacity: 1, offset: .8 }, { left: to, opacity: 0 }], ms, delay, 'ease-in-out');
+    const twinkle = (el, ms, delay) => play(el, [{ opacity: 0, transform: 'scale(0) rotate(0deg)' }, { opacity: 0, transform: 'scale(0)', offset: .55 }, { opacity: 1, transform: 'scale(1.3) rotate(45deg)', offset: .7 }, { opacity: 1, transform: 'scale(1) rotate(90deg)', offset: .85 }, { opacity: 0, transform: 'scale(0) rotate(120deg)' }], ms, delay);
+    if (who === 'him') { push(gh, 2000, 0); shine(gh, '12%', '46%', 2000, 0); twinkle(sh, 2000, 0); play(him, [{ transform: 'none' }, { transform: 'rotate(-3deg)', offset: .3 }, { transform: 'rotate(2deg)', offset: .6 }, { transform: 'none' }], 2000); play(her, lean(-4), 1400, 600); return 2000; }
+    if (who === 'her') { push(gs, 2000, 0); shine(gs, '60%', '87%', 2000, 0); twinkle(ss, 2000, 0); play(her, hop(6), 800, 900); play(him, lean(4), 1400, 600); return 2000; }
+    /* a book opens between them; they lean in, glasses sliding down, a page turns twice, then glasses up with a sparkle */
+    play(book, [{ opacity: 0, transform: 'scale(.2,.6)' }, { opacity: 1, transform: 'scale(1.06)', offset: .1 }, { opacity: 1, transform: 'none', offset: .16 }, { opacity: 1, transform: 'none', offset: .82 }, { opacity: 0, transform: 'scale(.8)' }], 3600);
+    play(s.querySelector('.leaf'), [{ transform: 'scaleX(1)' }, { transform: 'scaleX(1)', offset: .3 }, { transform: 'scaleX(-1)', offset: .42 }, { transform: 'scaleX(-1)', offset: .5 }, { transform: 'scaleX(1)', offset: .5001 }, { transform: 'scaleX(1)', offset: .55 }, { transform: 'scaleX(-1)', offset: .67 }, { transform: 'scaleX(-1)' }], 3600, 0, 'ease-in-out');
+    play(him, lean(5, .72), 3600); play(her, lean(-5, .72), 3600);
+    [gh, gs].forEach(g => play(g, [{ transform: 'none' }, { transform: 'translateY(8%)', offset: .25 }, { transform: 'translateY(8%)', offset: .72 }, { transform: 'translateY(-2%)', offset: .8 }, { transform: 'none', offset: .86 }, { transform: 'none' }], 3600));
+    shine(gh, '12%', '46%', 1200, 2500); shine(gs, '60%', '87%', 1200, 2550); twinkle(sh, 1300, 2400); twinkle(ss, 1300, 2500);
+    return 3700;
+  },
+  notes(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), pad = q('.p-notepad'), pencil = q('.p-pencil');
+    const show = (ms, delay) => play(pad, [{ transform: 'none' }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .22 },
+      { transform: mv(70, -110, 30, 'scale(1.35) rotateX(70deg)'), offset: .34 }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .44 },
+      { transform: mv(70, -110, 30, 'scale(1.35) rotateX(70deg)'), offset: .56 }, { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .66 },
+      { transform: mv(70, -110, 30, 'scale(1.35)'), offset: .8 }, { transform: 'none', offset: .96 }, { transform: 'none' }], ms, delay);
+    if (who === 'him') { show(2400, 0); play(him, lean(-3, .75), 2400); play(her, lean(-4, .7), 1800, 400); return 2400; }
+    if (who === 'her') { writeWith(c, pencil, 'M772 236c12-36 44-34 32-4-10 24 26 28 34-6 7-26 32-22 26 6-5 22 20 22 26-2', 2600, 0); play(her, lean(4, .8), 2600); play(him, lean(4, .7), 1800, 500); return 2600; }
+    writeWith(c, pencil, 'M455 232C428 208 393 188 398 156c5-30 46-32 57-4 11-28 52-26 57 4 5 32-30 52-57 76z', 3400, 0, 'ink heart');
+    show(3400, 0); play(her, lean(-3, .8), 3400); play(him, lean(3, .8), 3400, 200);
+    return 3400;
+  },
+  travel(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her'), bino = q('.p-binoculars'), cam = q('.p-camera');
+    const look = (ms, delay) => {
+      play(bino, [{ transform: 'none' }, { transform: mv(176, -150, 6), offset: .18 }, { transform: mv(176, -150, 6), offset: .82 }, { transform: 'none' }], ms, delay);
+      play(him, [{ transform: 'none' }, { transform: 'none', offset: .2 }, { transform: 'rotate(-7deg)', offset: .35 }, { transform: 'rotate(-7deg)', offset: .45 }, { transform: 'rotate(7deg)', offset: .6 }, { transform: 'rotate(7deg)', offset: .7 }, { transform: 'none', offset: .82 }, { transform: 'none' }], ms, delay);
+    };
+    const snap = (ms, delay) => {
+      play(cam, [{ transform: 'none' }, { transform: mv(-150, -86, -4), offset: .2 }, { transform: mv(-150, -86, -4, 'scale(.94)'), offset: .3 }, { transform: mv(-150, -86, -4), offset: .34 }, { transform: mv(-150, -86, -4), offset: .7 }, { transform: 'none', offset: .9 }, { transform: 'none' }], ms, delay);
+      const s = svgFx(c, `<defs><radialGradient id="flash-g"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#fffbe8" stop-opacity=".9"/><stop offset="1" stop-color="#fffbe8" stop-opacity="0"/></radialGradient>
+        <linearGradient id="pola-g" x1="0" y1="0" x2=".4" y2="1"><stop offset="0" stop-color="#9cc4e4"/><stop offset=".55" stop-color="#5d86b0"/><stop offset="1" stop-color="#e8b26a"/></linearGradient></defs>
+        <circle class="flash" cx="655" cy="250" r="60" fill="url(#flash-g)" style="transform-origin:655px 250px" opacity="0"/>
+        <g class="pola" opacity="0"><rect x="-34" y="-40" width="68" height="80" rx="3" fill="#fffaf0" stroke="#d8cfbf" stroke-width="2"/><rect x="-27" y="-33" width="54" height="52" fill="#2b2b2e"/><rect class="dev" x="-27" y="-33" width="54" height="52" fill="url(#pola-g)" opacity="0"/>
+        <circle cx="-8" cy="-14" r="7" fill="#7fbf4a" class="dev" opacity="0"/><circle cx="8" cy="-12" r="6" fill="#e9772a" class="dev" opacity="0"/></g>`);
+      play(s.querySelector('.flash'), [{ opacity: 0, transform: 'scale(.3)' }, { opacity: 0, transform: 'scale(.3)', offset: .3 }, { opacity: 1, transform: 'scale(2.2)', offset: .34 }, { opacity: 0, transform: 'scale(4)', offset: .5 }, { opacity: 0 }], ms, delay, 'linear');
+      play(s.querySelector('.pola'), [{ opacity: 0, transform: 'translate(655px,226px) scale(.5)' }, { opacity: 0, transform: 'translate(655px,226px) scale(.5)', offset: .34 },
+        { opacity: 1, transform: 'translate(660px,150px) rotate(-6deg)', offset: .46 }, { opacity: 1, transform: 'translate(720px,300px) rotate(14deg)', offset: .7 },
+        { opacity: 1, transform: 'translate(760px,400px) rotate(22deg)', offset: .9 }, { opacity: 0, transform: 'translate(770px,420px) rotate(24deg)' }], ms, delay, 'ease-in-out');
+      s.querySelectorAll('.dev').forEach(d => play(d, [{ opacity: 0 }, { opacity: 0, offset: .5 }, { opacity: 1, offset: .85 }, { opacity: 1 }], ms, delay, 'linear'));
+    };
+    if (who === 'him') { look(2600, 0); play(her, lean(-4, .7), 1800, 600); return 2600; }
+    if (who === 'her') { snap(2800, 0); play(him, hop(6), 700, 1100); return 2800; }
+    /* a map unfolds between them, a dotted trail draws across it and a pin drops; he looks, she snaps it */
+    const s = svgFx(c, above(`<g class="map" style="transform-origin:455px 185px"><rect x="388" y="138" width="134" height="94" rx="4" fill="#f4ecd8" stroke="#b9a98c" stroke-width="3"/>
+      <path d="M432 138v94M477 138v94" stroke="#d4c6aa" stroke-width="2"/><path d="M392 214c22-10 30 6 52-6s34-30 74-20" stroke="#8ab8d8" stroke-width="7" fill="none"/>
+      <circle cx="412" cy="162" r="11" fill="#b9d48a"/><circle cx="496" cy="158" r="13" fill="#b9d48a"/>
+      <path class="trail" pathLength="1" d="M402 220c20-30 40-50 60-46s34-12 40-28" stroke="#c0392b" stroke-width="4" stroke-dasharray=".04 .04" fill="none"/></g>
+      <g class="pin"><path d="M0 0c-12-16-16-22-16-30a16 16 0 0 1 32 0c0 8-4 14-16 30z" fill="#d9443a" stroke="#7a1f1a" stroke-width="2"/><circle cx="0" cy="-30" r="6" fill="#fff"/></g>`, 185));
+    play(s.querySelector('.map'), [{ opacity: 0, transform: 'scale(.15,1)' }, { opacity: 1, transform: 'scale(.45,1)', offset: .08 }, { opacity: 1, transform: 'scale(.45,1)', offset: .12 }, { opacity: 1, transform: 'scale(1.04,1)', offset: .2 }, { opacity: 1, transform: 'none', offset: .24 }, { opacity: 1, transform: 'none', offset: .9 }, { opacity: 0, transform: 'scale(.9)' }], 3600);
+    const trail = s.querySelector('.trail'); trail.style.strokeDasharray = 'none';
+    play(trail, [{ strokeDasharray: '0 1' }, { strokeDasharray: '0 1', offset: .25 }, { strokeDasharray: '1 0', offset: .55 }, { strokeDasharray: '1 0' }], 3600, 0, 'linear');
+    play(s.querySelector('.pin'), [{ opacity: 0, transform: 'translate(502px,40px)' }, { opacity: 0, transform: 'translate(502px,40px)', offset: .52 }, { opacity: 1, transform: 'translate(502px,60px)', offset: .55 }, { opacity: 1, transform: 'translate(502px,148px) scale(1.1,.85)', offset: .63 }, { opacity: 1, transform: 'translate(502px,132px)', offset: .68 }, { opacity: 1, transform: 'translate(502px,148px)', offset: .72 }, { opacity: 1, transform: 'translate(502px,148px)', offset: .9 }, { opacity: 0, transform: 'translate(502px,148px)' }], 3600, 0, 'cubic-bezier(.5,0,.7,1)');
+    look(2600, 200); snap(2600, 1000);
+    return 3700;
+  },
+  sofa(c, who) {
+    const q = s => c.querySelector(s), him = q('.who.him'), her = q('.who.her');
+    const sink = (el, deg, ms, deep) => play(el, [{ transform: 'none' }, { transform: `translateY(${deep ? 9 : 6}%) scale(1.04,.93)`, offset: .2 }, { transform: `translateY(${deep ? 5 : 3}%) rotate(${deg}deg)`, offset: .42 }, { transform: `translateY(${deep ? 5 : 3}%) rotate(${deg}deg)`, offset: .78 }, { transform: 'none' }], ms);
+    if (who === 'both') { sink(him, 6, 2600, true); sink(her, -6, 2600, true); return 2600; }
+    sink(him, who === 'him' ? 7 : 3, 2000); sink(her, who === 'her' ? -7 : -3, 2000);
+    return 2000;
+  },
+};
+/* stepping forward: a big copy over the page (the small one waits, hidden, in its place), then back into place */
+let acting = null;
+function endAct() {
+  if (!acting) return;
+  clearTimeout(acting.timer); acting.ov.remove(); acting.c.style.visibility = ''; acting = null;
+}
+function act(c, held, x) {
   const art = c.dataset.dressed;
-  if (ACT[art]) {
-    if (art === 'sofa') hearts(c, big ? 10 : 3);
-    if (calm()) return;
-    const who = big ? 'both' : at < HIM_UPTO ? 'him' : 'her';
-    clearTimeout(c.goTimer);
-    c.classList.remove('go-him', 'go-her', 'go-both'); void c.offsetWidth;
-    c.classList.add('go-' + who);
-    c.goTimer = setTimeout(() => c.classList.remove('go-' + who), ACT[art][big ? 1 : 0]);
-    return;
-  }
+  if (calm()) { if (art === 'sofa') hearts(c, held ? 10 : 3); return; }
+  if (acting || !SCENES[art]) return;
+  const r0 = c.getBoundingClientRect(); if (!r0.width) return;
+  const w = Math.min(innerWidth - 16, 600), h = w * 454 / 871;
+  /* room above them for what a scene brings */
+  const left = (innerWidth - w) / 2, top = Math.max(h * .55 + 40, (innerHeight - h) / 2 + h * .12);
+  const ov = document.createElement('div'); ov.className = 'act'; ov.setAttribute('aria-hidden', 'true');
+  ov.innerHTML = `<i class="act-scrim"></i><div class="couple" style="left:${left}px;top:${top}px;width:${w}px;height:${h}px"></div>`;
+  document.body.appendChild(ov);
+  const big = $('.couple', ov), scrim = $('.act-scrim', ov);
+  dress(big, art);
+  const from = r => `translate(${r.left - left}px,${r.top - top}px) scale(${r.width / w})`;
+  c.style.visibility = 'hidden';
+  acting = { ov, c };
+  const IN = 450, OUT = 420, who = held ? 'both' : x < HIM_UPTO ? 'him' : 'her';
+  big.animate([{ transform: from(r0) }, { transform: 'none' }], { duration: IN, easing: 'cubic-bezier(.2,.9,.25,1.08)', fill: 'both' });
+  scrim.animate([{ opacity: 0 }, { opacity: .97 }], { duration: IN, fill: 'both' });
+  const me = acting;
+  me.timer = setTimeout(() => {
+    if (acting !== me) return;
+    const ms = SCENES[art](big, who);
+    if (art === 'sofa') hearts(big, held ? 10 : 4);
+    me.timer = setTimeout(() => {
+      if (acting !== me) return;
+      big.animate([{ transform: 'none' }, { transform: from(c.getBoundingClientRect()) }], { duration: OUT, easing: 'cubic-bezier(.5,0,.6,1)', fill: 'both' });
+      scrim.animate([{ opacity: .97 }, { opacity: 0 }], { duration: OUT, fill: 'both' });
+      me.timer = setTimeout(endAct, OUT);
+    }, ms + 150);
+  }, IN);
+}
+function cheer(c, held, x) {
+  if (c.dataset.dressed) { act(c, held, x); return; }
   if (!calm()) {
     const moves = ['hop', 'sway', 'squish'];
-    c.classList.remove('alive', ...moves.map(x => 'a-' + x)); void c.offsetWidth;
-    c.classList.add('alive', 'a-' + (big ? 'hop' : moves[Math.floor(Math.random() * moves.length)]));
+    c.classList.remove('alive', ...moves.map(m => 'a-' + m)); void c.offsetWidth;
+    c.classList.add('alive', 'a-' + (held ? 'hop' : moves[Math.floor(Math.random() * moves.length)]));
   }
-  hearts(c, big ? 10 : 3);
+  hearts(c, held ? 10 : 3);
 }
 (function wireCouple() {
   const PAIR = '#stage .couple, #mast-art .couple, .profile .couple';

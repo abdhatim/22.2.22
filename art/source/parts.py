@@ -5,7 +5,8 @@ Each prop is written as a full-frame picture (871 x 454, like the drawings), so 
 and <name>-night.webp where the night drawing differs (thin black lines turn light at night). Under a prop the plain pair shows,
 so a hand is still there when the thing it held moves. The berets also took the leaves off, so Films gets its own base:
 art/parts/beret-base.webp (and -night), the plain pair without the leaves that showed round the berets.
-The sofa is cut in two around them (sofa-back, sofa-front), so they can sink into the cushions.
+The sofa is cut in two around them (sofa-back, sofa-front), so they can sink into the cushions, and the two of them are split
+apart (body-him, body-her; beret-body-* for Films), so each can hop or lean on their own.
 It prints each prop's box as percentages, for the transform-origins in style.css. Needs Pillow and numpy."""
 import os
 import sys
@@ -14,6 +15,7 @@ import numpy as np
 from PIL import Image, ImageFilter
 
 OUT = 'art/parts'
+SPLIT = 454                    # x of the middle of their joined hands, in the frame (app.js HIM_UPTO is this over 871)
 W, H = 871, 454
 # the berets are cut by their colour too: mustard is redder than his green, maroon bluer than her orange
 COLOUR = {
@@ -150,6 +152,14 @@ def main():
         under = hats & (X[..., 3] > 200)                               # only where a beret really is: round its stalk the leaves stay off
         loose = morph(hats, ImageFilter.MaxFilter, 13) & (P[..., 3] < 30)   # its outline's faint traces beside them, where the plain pair has nothing
         save(np.where((under | tint | loose)[..., None], P, X), f'{OUT}/beret-base{suffix}.webp')
+    # each of them on their own, so they can move: split down the middle of their joined hands (the page sends a tap left of it to him)
+    for src, name in (('couple-plain', 'body'), ('parts/beret-base', 'beret-body')):
+        for suffix in ('', '-night'):
+            X = load(f'{src}{suffix}')
+            for who, side in (('him', np.arange(W) < SPLIT), ('her', np.arange(W) >= SPLIT)):
+                part = X.copy(); part[..., 3] = np.where(side[None, :], X[..., 3], 0)
+                save(part, f'{OUT}/{name}-{who}{suffix}.webp')
+    print(f'body-him/her, beret-body-him/her: split at {100 * SPLIT / W:.1f}%')
     # the sofa, cut round them: what is behind them and what is in front
     sys.path.insert(0, os.path.dirname(__file__))
     import sofa

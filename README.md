@@ -111,9 +111,11 @@ The lime and the clementine live in `art/`. Her originals are in `art/source/`.
 
 Each section shows its own pair: berets for Films, a remote and snacks for Shows, glasses for Books, a notepad and pencil for the Notebook, binoculars and a camera for the Map, and a fluffy white sofa with lemons for Elkanaba. The berets are drawn over her plain drawing by `art/source/beret.py` (maroon for her, mustard for him), and the binoculars and camera by `art/source/gear.py`; run one, then `cut.py` and `frame.py` as below, to change them. The sofa is drawn by `art/source/sofa.py` round the framed plain pair, after `frame.py`; it is the one picture that reaches past the frame, and it keeps their hands black at night because the sofa stays white.
 
-On each section the things they hold move when you tap them (a tap on him, a tap on her, or holding them for both). For that,
+On each section, tapping the drawing (him, her, or holding for both) brings a big copy forward over the page. That one uses what
+they hold, then the copy goes back into place. The scenes are `SCENES` in `app.js`. For that,
 `art/source/parts.py` cuts each prop out of its drawing as a picture of its own, in `art/parts/`, by comparing the drawing with the
-plain pair, and cuts the sofa in two around them. Run it after `frame.py` and `sofa.py` whenever a drawing changes; it prints
+plain pair. It also splits the pair into him and her (`body-*`, `beret-body-*`, at `SPLIT`) so each can move alone, and cuts the
+sofa in two around them. Run it after `frame.py` and `sofa.py` whenever a drawing changes; it prints
 each prop's box, for the transform-origins in `style.css`. A new prop needs a line in its `PROPS`, in `PARTS` in `app.js`, and its
 rules in `style.css` next to the others.
 

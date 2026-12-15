@@ -185,23 +185,25 @@ const FAKE = `(() => {
       ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
       await d.ctx.close();
     }
-    // the drawings come alive: on each section, tap him, tap her, hold for both; hearts only on Elkanaba (and the profile)
+    // the drawings come alive: tap him or her, hold for both, and that one steps forward big over the page and uses what they hold
     {
       const m = world();
       const d = await m.page(b, A, { viewport: { width: 1280, height: 900 } }); await d.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(d);
-      /* which piece should be moving: any running animation on it or inside it */
-      const moving = sel => d.$eval('#stage .couple', (c, s) => { const e = c.querySelector(s); return !!e && [e, ...e.querySelectorAll('*')].some(x => x.getAnimations().some(a => a.playState === 'running')); }, sel);
+      /* is anything running on this piece of the big copy, or inside it */
+      const moving = sel => d.evaluate(s => { const e = document.querySelector('.act .couple ' + s); return !!e && [e, ...e.querySelectorAll('*')].some(x => x.getAnimations().some(a => a.playState === 'running')); }, sel);
       const tapAt = async (fx, hold) => {
         const r = await (await d.$('#stage .couple')).boundingBox();
-        await d.mouse.move(r.x + r.width * fx, r.y + r.height * .55); await d.mouse.down(); await wait(hold ? 650 : 60); await d.mouse.up(); await wait(hold ? 250 : 200);
+        await d.mouse.move(r.x + r.width * fx, r.y + r.height * .55); await d.mouse.down(); await wait(hold ? 650 : 60); await d.mouse.up();
+        await wait(hold ? 450 : 700);   // past the step forward (450 ms)
       };
+      const offStage = () => d.waitForFunction(() => !document.querySelector('.act') && getComputedStyle(document.querySelector('#stage .couple')).visibility === 'visible', null, { timeout: 7000 }).then(() => true, () => false);
       const SECTIONS = [
-        ['#/', 'beret', ['beret-him', 'beret-her'], '.p-beret-him', '.p-beret-her'],
-        ['#/shows', 'shows', ['remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2'], '.p-remote', '.p-pickle-b1'],
-        ['#/books', 'glasses', ['glasses-him', 'glasses-her'], '.p-glasses-him', '.p-glasses-her'],
-        ['#/notes', 'notes', ['notepad', 'pencil'], '.p-notepad', '.p-pencil'],
-        ['#/map', 'travel', ['binoculars', 'camera'], '.p-binoculars', '.p-camera'],
-        ['#/us', 'sofa', ['sofa-back', 'pair', 'sofa-front'], '.p-pair', '.p-pair'],
+        ['#/', 'beret', ['beret-body-him', 'beret-body-her', 'beret-him', 'beret-her'], '.p-beret-him', '.p-beret-her'],
+        ['#/shows', 'shows', ['body-him', 'body-her', 'remote', 'jar', 'pickle', 'pickle-b1', 'pickle-b2'], '.p-remote', '.grp-pickle'],
+        ['#/books', 'glasses', ['body-him', 'body-her', 'glasses-him', 'glasses-her'], '.p-glasses-him', '.p-glasses-her'],
+        ['#/notes', 'notes', ['body-him', 'body-her', 'notepad', 'pencil'], '.p-notepad', '.p-pencil'],
+        ['#/map', 'travel', ['body-him', 'body-her', 'binoculars', 'camera'], '.p-binoculars', '.p-camera'],
+        ['#/us', 'sofa', ['sofa-back', 'body-him', 'body-her', 'sofa-front'], '.who.him', '.who.her'],
       ];
       for (const [hash, art, parts, him, her] of SECTIONS) {
         await d.goto(BASE + hash, { waitUntil: 'networkidle' }); await wait(700);
@@ -211,46 +213,53 @@ const FAKE = `(() => {
         const bad = [];
         for (const u of new Set(urls)) { const st = await d.evaluate(async x => (await fetch(x)).status, u); if (st !== 200) bad.push(u + ' ' + st); }
         ok(urls.length >= parts.length && !bad.length, `${art}: every piece's picture loads ${bad.join(', ')}`);
+        const r0 = await (await d.$('#stage .couple')).boundingBox();
         await tapAt(.3);
-        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-him')) && await moving(him), `${art}: a tap on him moves ${him}`);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-him.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
+        const big = await d.evaluate(() => { const c = document.querySelector('.act .couple'); return c && { art: c.dataset.dressed, w: c.getBoundingClientRect().width, hidden: getComputedStyle(document.querySelector('#stage .couple')).visibility === 'hidden' }; });
+        ok(big && big.art === art && big.w > r0.width * 1.3 && big.hidden, `${art}: a tap steps them forward, bigger (${big && Math.round(big.w)} px from ${Math.round(r0.width)}), while the small one waits hidden`);
+        ok(await moving(him), `${art}: a tap on him moves ${him}`);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-him.png` });
         ok((await d.$('.hearts')) === null || art === 'sofa', `${art}: ${art === 'sofa' ? 'hearts on the sofa' : 'no hearts here'}`);
-        await wait(2000);
+        ok(await offStage(), `${art}: then they step back into place`);
         await tapAt(.75);
-        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-her') && !c.classList.contains('go-him')) && await moving(her), `${art}: a tap on her moves ${her}`);
+        ok(await moving(her), `${art}: a tap on her moves ${her}`);
         await wait(300);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-her.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
-        await wait(1800);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-her.png` });
+        ok(await offStage(), `${art}: and back again`);
         await tapAt(.5, true);
-        ok(await d.$eval('#stage .couple', c => c.classList.contains('go-both')) && await moving(him) && await moving(her), `${art}: holding moves both`);
-        await wait(400);
-        await d.screenshot({ path: shots + ename + `-alive-${art}-both.png`, clip: await (async () => { const r = await (await d.$('#stage')).boundingBox(); return { x: r.x + r.width - 360, y: r.y - 120, width: 360, height: r.height + 140 }; })() });
+        ok(await moving('.who.him') && await moving('.who.her'), `${art}: holding moves both`);
+        if (art !== 'sofa') ok(await d.$('.act .fx-svg') !== null, `${art}: holding brings out the thing they share`);
+        await wait(900);
+        await d.screenshot({ path: shots + ename + `-alive-${art}-both.png` });
         if (art === 'sofa') ok(await d.$$eval('.hearts i', l => l.length) === 10, 'sofa: holding, a bigger burst of hearts');
-        await wait(3000);
-        ok(await d.$eval('#stage .couple', c => !/go-/.test(c.className)), `${art}: then they stand still again`);
+        ok(await offStage(), `${art}: then they stand still again`);
       }
       ok(d.url().endsWith('#/us'), 'tapping never changed the page');
+      // changing page while they act puts them straight back
+      await tapAt(.3); await d.evaluate(() => { location.hash = '#/film'; }); await wait(500);
+      ok(await d.evaluate(() => !document.querySelector('.act') && getComputedStyle(document.querySelector('#stage .couple')).visibility === 'visible'), 'leaving the page mid-scene ends it');
       // the profile's plain pair: a hop and hearts, as before
       await d.goto(BASE + '#/profile', { waitUntil: 'networkidle' }); await wait(700);
+      await d.waitForFunction(() => !document.querySelector('.hearts'), null, { timeout: 5000 }).catch(() => {});   // the sofa's last hearts fade first
       await d.click('.profile .couple'); await wait(250);
-      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3, 'profile: a hop and three hearts');
+      ok(await d.$eval('.profile .couple', e => e.classList.contains('alive')) && await d.$$eval('.hearts i', l => l.length) === 3 && !(await d.$('.act')), 'profile: a hop and three hearts');
       await wait(2500);
       await d.ctx.close();
       // on a phone, the drawing in the header; with reduced motion, nothing moves but the sofa's hearts still show
       const ph = await m.page(b, A, { viewport: { width: 320, height: 700 } }); await ph.goto(BASE + '#/', { waitUntil: 'networkidle' }); await wait(700); await skipGreet(ph);
       const pr = await (await ph.$('#mast-art .couple')).boundingBox();
-      await ph.mouse.click(pr.x + pr.width * .3, pr.y + pr.height * .5); await wait(250);
-      ok(await ph.$eval('#mast-art .couple', c => c.classList.contains('go-him')), 'on a phone, the drawing in the header plays too');
-      await wait(400);
-      await ph.screenshot({ path: shots + ename + '-alive-phone.png', clip: { x: 0, y: 0, width: 320, height: 120 } });
-      await wait(1500);
+      await ph.mouse.click(pr.x + pr.width * .3, pr.y + pr.height * .5); await wait(900);
+      const pb = await ph.evaluate(() => { const c = document.querySelector('.act .couple'); if (!c) return null; const r = c.getBoundingClientRect(); return { w: r.width, l: r.left, r: r.right }; });
+      ok(pb && pb.w > pr.width * 2 && pb.l >= 0 && pb.r <= 320, `on a phone, the drawing in the header steps forward too, inside the screen (${JSON.stringify(pb)})`);
+      await ph.screenshot({ path: shots + ename + '-alive-phone.png' });
+      await ph.waitForFunction(() => !document.querySelector('.act'), null, { timeout: 7000 }).catch(() => {});
       await ph.emulateMedia({ reducedMotion: 'reduce' });
       await ph.mouse.click(pr.x + pr.width * .7, pr.y + pr.height * .5); await wait(250);
-      ok(await ph.$eval('#mast-art .couple', c => !/go-/.test(c.className)), 'with reduced motion: they keep still');
+      ok(!(await ph.$('.act')), 'with reduced motion: they keep still');
       await ph.goto(BASE + '#/us', { waitUntil: 'networkidle' }); await wait(700);
       const pu = await (await ph.$('#mast-art .couple')).boundingBox();
       await ph.mouse.click(pu.x + pu.width * .5, pu.y + pu.height * .5); await wait(250);
-      ok(await ph.$$eval('.hearts i', l => l.length) === 3 && await ph.$eval('#mast-art .couple', c => !/go-/.test(c.className)), 'and on the sofa the hearts only fade in and out');
+      ok(await ph.$$eval('.hearts i', l => l.length) === 3 && !(await ph.$('.act')), 'and on the sofa the hearts only fade in and out');
       const errs = [...d.errors, ...ph.errors];
       ok(!errs.length, 'no page errors ' + errs.join(' | '));
       await ph.ctx.close();

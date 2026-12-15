@@ -146,13 +146,14 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
     // ---- 2. the offline helper, with a connection that is up but never answers
     if (ename === 'chromium') {
       let hang = false;
-      const server = http.createServer((req, res) => {
-        if (hang) return;
+      const held = [];   // asked while hanging: answered when the connection comes back, so they don't hold the browser's few connections forever
+      const send = (req, res) => {
         let f = decodeURIComponent(new URL(req.url, 'http://x').pathname); if (f.endsWith('/')) f += 'index.html';
         const file = path.join(ROOT, f);
         if (!file.startsWith(ROOT)) { res.writeHead(403); return res.end(); }
         fs.readFile(file, (err, buf) => { if (err) { res.writeHead(404); return res.end(); } res.writeHead(200, { 'content-type': TYPES[path.extname(file)] || 'application/octet-stream', 'cache-control': 'no-store' }); res.end(buf); });
-      });
+      };
+      const server = http.createServer((req, res) => { if (hang) held.push([req, res]); else send(req, res); });
       await new Promise(r => server.listen(0, '127.0.0.1', r));
       const base = `http://127.0.0.1:${server.address().port}/`;
       const m = world();
@@ -170,7 +171,7 @@ const skipGreet = async p => { if (await p.$('.greet')) { await p.mouse.click(10
       const shown = await p.waitForSelector('#grid .ticket', { timeout: 10000 }).then(() => true, () => false);
       const took = Date.now() - t0;
       ok(shown && took < 6000, `a connection that never answers: the app still opens from the kept copy (${(took / 1000).toFixed(1)} s)`);
-      hang = false;
+      hang = false; held.splice(0).forEach(([q, r]) => send(q, r));
 
       await p.ctx.setOffline(true);
       t0 = Date.now();
