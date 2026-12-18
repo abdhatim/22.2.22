@@ -185,6 +185,40 @@ const FAKE = `(() => {
       ok(await d.$eval('.sections', e => getComputedStyle(e).display !== 'none'), 'typing on a computer: the sections stay');
       await d.ctx.close();
     }
+    // ---- 9. touch: hover looks only where there is a mouse (on iPhone they stuck after a tap), every control answers a press,
+    //          a long press selects no button text, and a sheet at its end does not drag the page
+    {
+      const m = world();
+      const p = await m.page(b, A, { viewport: { width: 390, height: 844 }, ctx: { hasTouch: true } }); await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      const css = await p.evaluate(() => {
+        const bare = [], active = new Set();
+        const walk = (rules, media) => { for (const r of rules) {
+          if (r.cssRules && r.media) walk(r.cssRules, media.concat(r.media.mediaText));
+          else if (r.selectorText) {
+            if (r.selectorText.includes(':hover') && !media.some(t => /hover:\s*hover|reduced-motion/.test(t))) bare.push(r.selectorText);
+            for (const s of r.selectorText.split(',')) if (s.includes(':active')) active.add(s.trim().replace(/:active/g, ''));
+          } } };
+        for (const sh of document.styleSheets) { try { walk(sh.cssRules, []); } catch (e) {} }
+        return { bare, active: [...active] };
+      });
+      ok(css.bare.length === 0, 'touch: every hover look waits for a mouse ' + css.bare.join(' | '));
+      const want = ['.text-btn', '.back', '.tab', '.sections a', '.icon-act', 'button.react-chip', '.sheet .x', '.pl-card .x', '.c-del', '.q-clear', '.map-me', '.faces button', '.mem-add', '.sugg', '.pl-row', '.res.mine', '.primary', 'a.ticket', '.note-card'];
+      const missing = want.filter(s => !css.active.includes(s));
+      ok(missing.length === 0, 'touch: every kind of control has a pressed look ' + missing.join(', '));
+      // a real press: the tab dims under the finger and comes back after
+      const tab = await (await p.$('.tab:not(.on)')).boundingBox();
+      await p.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2); await p.mouse.down(); await wait(120);
+      const down = await p.$eval('.tab:not(.on)', e => +getComputedStyle(e).opacity);
+      await p.mouse.move(5, 5); await p.mouse.up(); await wait(350);
+      const up = await p.$eval('.tab:not(.on)', e => +getComputedStyle(e).opacity);
+      ok(down < .9 && up === 1, `touch: a pressed tab dims and comes back (${down} then ${up})`);
+      const sel = await p.evaluate(() => { const s = getComputedStyle(document.querySelector('button')); return s.webkitUserSelect || s.userSelect; });
+      ok(sel === 'none', 'touch: a long press on a button selects no text (' + sel + ')');
+      const ob = await p.evaluate(() => { const o = document.createElement('div'); o.className = 'overlay'; document.body.append(o); const v = getComputedStyle(o).overscrollBehaviorY; o.remove(); return v; });
+      ok(ob === 'contain', 'touch: a sheet at its end does not drag the page (' + ob + ')');
+      ok(p.errors.length === 0, 'touch: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
     // the drawings come alive: a tap or a hold steps them forward, big over the page, and both use what they hold (one scene per page)
     {
       const m = world();
