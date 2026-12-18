@@ -3,3 +3,5 @@ tests/out/
 .DS_Store
 .claude/settings.local.json
 __pycache__/
+# iPhone widget sources: they live in Claude, and hold copies of private notes and the watchlist
+widget-*/
