@@ -668,8 +668,8 @@ function route() {
   $('#results').hidden = true;
   for (const [v, sel] of Object.entries(VIEWS)) $(sel).hidden = v !== r.v;
   const returning = prev && (prev.v === 'item' || prev.v === 'note' || prev.v === 'profile') && prevSection === state.section;
-  if (r.v === 'list') { render({ animate: !prev || prevSection !== state.section }); window.scrollTo(0, returning ? state.scroll[r.kind] || 0 : 0); }
-  else if (r.v === 'notes') { renderNotes({ animate: !returning }); window.scrollTo(0, returning ? state.scroll.notes || 0 : 0); }
+  if (r.v === 'list') { render(state.tabSwitch ? { swap: true } : { animate: !prev || prevSection !== state.section }); window.scrollTo(0, returning ? state.scroll[r.kind] || 0 : 0); }
+  else if (r.v === 'notes') { renderNotes({ animate: !returning && !state.tabSwitch }); window.scrollTo(0, returning ? state.scroll.notes || 0 : 0); }
   else {
     if (r.v === 'item') renderItem(); else if (r.v === 'note') renderNote(); else if (r.v === 'us') renderUs(); else if (r.v === 'map') renderMap(); else renderProfile();
     window.scrollTo(0, 0);
@@ -679,7 +679,7 @@ function route() {
   if (r.v === 'item') setMorph($('#view-film .art'));
   else if (r.v === 'list' && prev && prev.v === 'item' && prev.kind === r.kind) setMorph($(`#grid a.ticket[href="${itemHref(prev)}"] .art`));
   else setMorph(null);
-  if (prev && !state.vt && !state.still && !(r.v === 'list' && !returning)) { const view = $(VIEWS[r.v]); view.classList.remove('enter'); void view.offsetWidth; view.classList.add('enter'); }
+  if (prev && !state.vt && !state.still && !(r.v === 'list' && !returning)) { const view = $(VIEWS[r.v]); view.classList.remove('enter', 'swap'); void view.offsetWidth; view.classList.add(state.tabSwitch ? 'swap' : 'enter'); }
 }
 function pageTitle(r) {
   const brand = '22.2.22';
@@ -706,9 +706,13 @@ function watchEdgeSwipe() {
   document.addEventListener('touchcancel', () => { if (x0 != null) swipedAt = Date.now(); x0 = null; }, { passive: true });
   document.addEventListener('touchend', () => { x0 = null; }, { passive: true });
 }
+/* the sections in the bottom bar are tabs: switching between them swaps the page in place, with the masthead and the bar held still */
+const TOP = ['list', 'notes', 'us', 'map'];
+const isTabSwitch = (a, b) => !!a && TOP.includes(a.v) && TOP.includes(b.v) && !(a.v === 'map' && a.id) && !(b.v === 'map' && b.id);
 function navigate() {
   state.navigated = true;
   if (Date.now() - swipedAt < 1500) { swipedAt = 0; state.still = true; route(); state.still = false; return; }
+  if (isTabSwitch(state.route, parseRoute())) { state.tabSwitch = true; try { route(); } finally { state.tabSwitch = false; } return; }
   if (!document.startViewTransition || calm() || !state.route) { route(); return; }
   state.vt = true;
   const t = document.startViewTransition(() => route());
@@ -766,12 +770,14 @@ function render(opts = {}) {
   list.sort(by);
 
   const grid = $('#grid');
-  grid.classList.remove('animate');
+  grid.classList.remove('animate', 'swap');
+  /* the first time a shelf shows, its tickets deal out; switching tabs or sections only settles them in, the way an app's tabs do */
   if (opts.animate) { void grid.offsetWidth; grid.classList.add('animate'); }
+  else if (opts.swap) { void grid.offsetWidth; grid.classList.add('swap'); }
   /* coming back to the same list: keep the cards as they are. New ones would blink while their posters decode again.
      (Whether a poster has loaded yet is not a change: the cards on screen already know.) */
   const html = list.map(ticketCard).join(''), sig = html.replace(/<img class="ok" alt="" src="[^"]*">/g, '').replace(/class="ok" /g, '');
-  if (opts.animate || sig !== gridSig || grid.children.length !== list.length) { grid.innerHTML = html; gridSig = sig; }
+  if (opts.animate || opts.swap || sig !== gridSig || grid.children.length !== list.length) { grid.innerHTML = html; gridSig = sig; }
   if (state.justAdded) { const c = $(`a.ticket[href="${itemHref(state.justAdded)}"]`, grid); if (c) c.classList.add('stamped'); state.justAdded = null; }
 
   const empty = $('#empty');
@@ -3653,7 +3659,7 @@ function wire() {
     const tab = e.target.closest('#tabs [data-tab]');
     if (tab) {
       const kind = state.section;
-      if (state.tab[kind] !== tab.dataset.tab) { state.tab[kind] = tab.dataset.tab; localSet(tabKey(kind), tab.dataset.tab); render({ animate: true, tabMoved: true }); }
+      if (state.tab[kind] !== tab.dataset.tab) { state.tab[kind] = tab.dataset.tab; localSet(tabKey(kind), tab.dataset.tab); render({ swap: true, tabMoved: true }); }
       return;
     }
     if (e.target.closest('[data-act="note"]')) { newNote(); return; }

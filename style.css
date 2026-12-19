@@ -271,6 +271,9 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .grid .ticket{display:flex;flex-direction:column;}
 .grid .face-bottom{flex:1;}
 .grid.animate .ticket{animation:rise .55s var(--ease-out) backwards;animation-delay:calc(var(--i,0) * 45ms);}
+/* switching tabs or sections: the new page settles in at once, never from blank (the masthead and the bar stay as they are) */
+@keyframes settle{from{opacity:.4;}}
+.grid.swap,.view.swap{animation:settle .18s ease-out;}
 .face-top{background:var(--paper-raised);padding:8px 8px 12px;
   -webkit-mask:radial-gradient(circle at 0 100%,transparent var(--notch),#000 calc(var(--notch) + .5px)) left/51% 100% no-repeat,radial-gradient(circle at 100% 100%,transparent var(--notch),#000 calc(var(--notch) + .5px)) right/51% 100% no-repeat;
           mask:radial-gradient(circle at 0 100%,transparent var(--notch),#000 calc(var(--notch) + .5px)) left/51% 100% no-repeat,radial-gradient(circle at 100% 100%,transparent var(--notch),#000 calc(var(--notch) + .5px)) right/51% 100% no-repeat;}

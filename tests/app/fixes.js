@@ -216,6 +216,17 @@ const FAKE = `(() => {
       ok(sel === 'none', 'touch: a long press on a button selects no text (' + sel + ')');
       const ob = await p.evaluate(() => { const o = document.createElement('div'); o.className = 'overlay'; document.body.append(o); const v = getComputedStyle(o).overscrollBehaviorY; o.remove(); return v; });
       ok(ob === 'contain', 'touch: a sheet at its end does not drag the page (' + ob + ')');
+      // switching sections in the bottom bar or tabs on a shelf: the page swaps in place, no page-wide fade that blanks the masthead and the bar
+      await p.evaluate(() => { window.__vt = 0; if (document.startViewTransition) { const f = document.startViewTransition.bind(document); document.startViewTransition = cb => { window.__vt++; return f(cb); }; } });
+      await p.click('.sections a[data-sec="show"]'); await wait(80);
+      const sw = await p.evaluate(() => ({ vt: window.__vt, swap: document.querySelector('#grid').classList.contains('swap'), deal: document.querySelector('#grid').classList.contains('animate') }));
+      ok(sw.vt === 0 && sw.swap && !sw.deal, `switch: a section switch swaps in place, with no page fade (${JSON.stringify(sw)})`);
+      await p.click('.sections a[data-sec="notes"]'); await wait(80); await p.click('.sections a[data-sec="film"]'); await wait(80);
+      ok(await p.evaluate(() => window.__vt) === 0, 'switch: and so does every other section');
+      await p.click('.tab:not(.on)'); await wait(60);
+      ok(await p.$eval('#grid', g => g.classList.contains('swap') && !g.classList.contains('animate')), 'switch: a shelf tab swaps in place too');
+      await p.click('#grid a.ticket'); await wait(600);
+      ok(await p.evaluate(() => !document.startViewTransition || window.__vt === 1), 'switch: opening a film still plays the page change');
       ok(p.errors.length === 0, 'touch: no page errors ' + p.errors.join(' | '));
       await p.ctx.close();
     }

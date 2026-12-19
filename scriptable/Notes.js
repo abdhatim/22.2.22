@@ -2,9 +2,9 @@
 // These must be at the very top of the file. Do not edit.
 // icon-color: deep-brown; icon-glyph: envelope;
 
-// Note: the newest note the other one wrote for you in the app, as the app's own greeting shows it: their words centred
-// in serif on the cream page, and FROM <NAME> with the small app icon; their fruit on top in the large size.
-// On Noor's phone it is his note and his lime; on his phone it is hers and her clementine. Nothing to tap.
+// Notes: the newest note the other one wrote for you in the app, as the app's own greeting shows it: their words in the middle
+// in serif on the cream page, and their citrus with FROM <NAME> under it. It looks for a newer note about every 15 minutes.
+// On Noor's phone it is his note and his lime; on his phone it is hers and her clementine. A tap looks for a newer note.
 // It only reads the note, so the app still shows each note once.
 // The same widget as the Claude one, made for Scriptable (free on the App Store).
 // The first time, run it in Scriptable to sign in with the app's email and password. Only the sign-in session is kept,
@@ -14,7 +14,10 @@ const SB = "https://lhztpupsvilbewiodinx.supabase.co", KEY = "sb_publishable_6av
 const KC = "22.2.22 session", DAY = 86400000, APP = "https://abdhatim.github.io/22.2.22/";
 const P = (light, dark) => Color.dynamic(new Color(light), new Color(dark));
 const PAPER = P("#F2ECE1", "#140D0E"), INK = P("#1E1614", "#EFE6D6"), GRAY = P("#6B5D55", "#B5A898");
-const serif = z => new Font("Georgia", z);
+// Charter: a book serif built into iOS, close to the system serif the Claude widgets use, with numbers that sit on the line
+const serif = z => new Font("Charter-Roman", z);
+// the app's spaced capitals: Scriptable has no letter spacing, so a narrow no-break space goes between the letters
+const spaced = s => s.toUpperCase().split(" ").map(w => [...w].join("\u202F")).join(" \u202F");
 const capsFont = z => new Font("AvenirNextCondensed-DemiBold", z);
 
 /* ---------- sign-in (the same in each widget, so one sign-in serves all) ---------- */
@@ -58,10 +61,12 @@ async function rest(path, s, post) {
 const fm = FileManager.local(), dir = fm.documentsDirectory(), FILE = fm.joinPath(dir, "22.2.22-note.json");
 // Scriptable gives null for a file that isn't there yet, rather than an error
 const load = () => { const none = { at: 0, text: "", when: "", name: "", fruit: "" }; try { const j = fm.fileExists(FILE) ? JSON.parse(fm.readString(FILE)) : null; return j && typeof j === "object" ? { ...none, ...j } : none; } catch (e) { return none; } };
+// the app icon and the fruit come from the site once a day at most, so a widget refresh draws at once
 async function image(name, url) {
-  const file = fm.joinPath(dir, "22.2.22-" + name + ".png");
+  const file = fm.joinPath(dir, "22.2.22-" + name + ".png"), have = fm.fileExists(file);
+  if (have && Date.now() - fm.modificationDate(file).getTime() < DAY) return fm.readImage(file);
   try { const img = await new Request(url).loadImage(); fm.writeImage(file, img); return img; }
-  catch (e) { return fm.fileExists(file) ? fm.readImage(file) : null; }
+  catch (e) { return have ? fm.readImage(file) : null; }
 }
 
 const dayNo = t => { const d = new Date(t); return Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / DAY; };
@@ -71,7 +76,7 @@ const old = st => st.at > 0 && Date.now() - st.at > 2 * DAY;
 function familySize(fam) {
   const s = Device.screenSize(), w = Math.round(Math.min(s.width, s.height)), h = Math.round(Math.max(s.width, s.height));
   const T = { "320x568": [141, 292, 311], "375x667": [148, 321, 324], "414x736": [157, 348, 357], "360x780": [155, 329, 345], "375x812": [155, 329, 345],
-    "390x844": [158, 338, 354], "393x852": [158, 338, 354], "402x874": [162, 346, 362], "414x896": [169, 360, 379], "428x926": [170, 364, 382],
+    "390x844": [158, 338, 354], "393x852": [158, 338, 354], "402x874": [170, 360, 379], "414x896": [169, 360, 379], "428x926": [170, 364, 382],
     "430x932": [170, 364, 382], "440x956": [173, 372, 390] };
   const k = T[w + "x" + h] || [158, 338, 354].map(v => Math.round(v * w / 390));
   return fam === "small" ? [k[0], k[0]] : fam === "medium" ? [k[1], k[0]] : [k[1], k[2]];
@@ -81,38 +86,45 @@ const lines = (s, h) => Math.max(1, Math.floor((h + 3) / (s * 1.2 + 3)));
 const fit = (t, w, h, sizes) => { const word = Math.max(...t.split(/\s+/).map(x => x.length)); return sizes.find(s => word * s * 0.6 <= w * 0.94 && Math.ceil(t.length * s * 0.56 / (w * 0.94)) <= lines(s, h)) || sizes[sizes.length - 1]; };
 
 async function build(fam, st, signedIn) {
-  const w = new ListWidget(), [W, H] = familySize(fam), small = fam === "small", med = fam === "medium";
-  w.backgroundColor = PAPER; w.setPadding(20, 20, 20, 20);
-  w.refreshAfterDate = new Date(Date.now() + 3 * 3600000);
+  const lw = new ListWidget(), [W, H] = familySize(fam), small = fam === "small", med = fam === "medium";
+  lw.backgroundColor = PAPER; lw.setPadding(0, 0, 0, 0);
+  // look for a newer note about every 15 minutes (iOS decides the exact time)
+  lw.refreshAfterDate = new Date(Date.now() + 15 * 60000);
+  // the note in the middle of the widget, and their citrus leading who wrote it at the bottom
+  const PAD = small ? 16 : 20, FR = small ? 24 : med ? 28 : 36, GAP = small ? 6 : med ? 8 : 14;
+  // the whole widget is one tap area: a tap looks for a newer note right away, and never opens Scriptable
+  const w = lw.addStack();
+  w.layoutVertically(); w.size = new Size(W, H); w.setPadding(PAD, PAD, PAD, PAD); w.spacing = 0;
+  if (typeof w.setAction === "function") w.setAction("Check for a new note", { id: "check" });
   const name = st.name || "them";
-  // their fruit on top where there is room, the words on one even scale from size to size, and who wrote them with the small app icon
-  const IZ = small || med ? 0 : 52, FZ = 18, GAP = small ? 6 : med ? 8 : 14, room = H - 40 - (IZ ? IZ + GAP : 0) - FZ - 3 * GAP;
+  const room = H - 2 * PAD - 2 * (FR + GAP);
   const words = !signedIn ? "Open in Scriptable to sign in" : st.text || (st.at ? "No note yet" : "The note comes when you're online");
-  const z = fit(words, W - 40, room, small ? [15, 13] : med ? [20, 17, 15] : [28, 20, 17]);
+  const z = fit(words, W - 2 * PAD, room, small ? [15, 13] : med ? [20, 17, 15] : [28, 20, 17]);
+  // as much room above the note as the footer takes below it, so the note sits in the true middle
+  w.addSpacer(FR + GAP);
   w.addSpacer();
-  if (IZ && st.fruit) {
-    const img = await image(st.fruit, APP + "art/" + st.fruit + ".webp");
-    if (img) { const r = w.addStack(); r.addSpacer(); const i = r.addImage(img); i.imageSize = new Size(IZ, IZ); i.applyFittingContentMode(); r.addSpacer(); w.addSpacer(GAP); }
-  }
   const tr = w.addStack(); tr.addSpacer();
-  const t = tr.addText(words); t.font = serif(z); t.textColor = INK; t.lineLimit = lines(z, room); t.centerAlignText();
+  const t = tr.addText(words); t.font = serif(z); t.textColor = INK; t.lineLimit = lines(z, room); t.minimumScaleFactor = 0.9; t.centerAlignText();
   tr.addSpacer();
+  w.addSpacer();
   w.addSpacer(GAP);
   const by = old(st) ? "As of " + short(st.at) : st.text && !small ? "From " + name + " · " + when(st.when) : "From " + name;
-  const f = w.addStack(); f.centerAlignContent(); f.spacing = 8; f.addSpacer();
-  const ft = f.addText(by.toUpperCase()); ft.font = capsFont(small ? 13 : 15); ft.textColor = GRAY; ft.lineLimit = 1; ft.minimumScaleFactor = 0.8;
-  const icon = await image("icon", APP + "icon.png");
-  if (icon) { const i = f.addImage(icon); i.imageSize = new Size(FZ, FZ); i.cornerRadius = Math.round(FZ * 0.23); }
+  const f = w.addStack(); f.size = new Size(W - 2 * PAD, FR); f.centerAlignContent(); f.spacing = small ? 4 : 6; f.addSpacer();
+  const fruit = st.fruit ? await image(st.fruit, APP + "art/" + st.fruit + ".webp") : null;
+  if (fruit) { const i = f.addImage(fruit); i.imageSize = new Size(FR, FR); i.applyFittingContentMode(); }
+  const ft = f.addText(spaced(by)); ft.font = capsFont(small ? 13 : med ? 14 : 15); ft.textColor = GRAY; ft.lineLimit = 1; ft.minimumScaleFactor = 0.8;
   f.addSpacer();
-  w.addSpacer();
-  return w;
+  return lw;
 }
 
 /* ---------- run ---------- */
 const st = load();
+// When iOS redraws the widget (another widget's tap does that too), the note is read again only if it is more than 15 minutes old,
+// so the widget draws at once from what it has and doesn't change under the finger.
 let s = null;
 try {
-  s = await session();
+  const check = !!(args.widgetAction && args.widgetAction.id === "check"); // a tap: look now
+  if (check || !config.runsInWidget || Date.now() - st.at > 10 * 60000) s = await session();
   if (s) {
     const people = await rest("profiles?select=user_id,name,pronoun", s);
     const them = people.find(p => p.user_id !== s.user) || {};
