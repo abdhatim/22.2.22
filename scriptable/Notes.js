@@ -81,9 +81,15 @@ function familySize(fam) {
   const k = T[w + "x" + h] || [158, 338, 354].map(v => Math.round(v * w / 390));
   return fam === "small" ? [k[0], k[0]] : fam === "medium" ? [k[1], k[0]] : [k[1], k[2]];
 }
-// the largest size at which the words fit in w x h, no word broken
-const lines = (s, h) => Math.max(1, Math.floor((h + 3) / (s * 1.2 + 3)));
-const fit = (t, w, h, sizes) => { const word = Math.max(...t.split(/\s+/).map(x => x.length)); return sizes.find(s => word * s * 0.6 <= w * 0.94 && Math.ceil(t.length * s * 0.56 / (w * 0.94)) <= lines(s, h)) || sizes[sizes.length - 1]; };
+// how many lines the words take at size s in width w, wrapped word by word as iOS does
+// (Charter, measured: a letter is 0.45 to 0.5 of the size and a line 1.22; 0.5 and 1.25 leave a little to spare)
+const wrap = (t, s, w) => { const per = Math.floor(w / (s * 0.5)); let n = 0;
+  for (const para of t.split("\n")) { let at = 0; n++;
+    for (const x of para.split(/[ \t]+/).filter(Boolean)) { if (x.length > per) return Infinity; if (at && at + 1 + x.length > per) { n++; at = x.length; } else at += (at ? 1 : 0) + x.length; } }
+  return n; };
+const tall = (t, s, w) => wrap(t, s, w) * s * 1.25;
+// the largest size, in half points from top down to 8, at which all the words fit in w x h, no word broken
+const fit = (t, top, w, h) => { for (let s = top; s >= 8; s -= 0.5) if (tall(t, s, w) <= h) return s; return 0; };
 
 async function build(fam, st, signedIn) {
   const lw = new ListWidget(), [W, H] = familySize(fam), small = fam === "small", med = fam === "medium";
@@ -97,14 +103,18 @@ async function build(fam, st, signedIn) {
   w.layoutVertically(); w.size = new Size(W, H); w.setPadding(PAD, PAD, PAD, PAD); w.spacing = 0;
   if (typeof w.setAction === "function") w.setAction("Check for a new note", { id: "check" });
   const name = st.name || "them";
-  const room = H - 2 * PAD - 2 * (FR + GAP);
   const words = !signedIn ? "Open in Scriptable to sign in" : st.text || (st.at ? "No note yet" : "The note comes when you're online");
-  const z = fit(words, W - 2 * PAD, room, small ? [15, 13] : med ? [20, 17, 15] : [28, 20, 17]);
-  // as much room above the note as the footer takes below it, so the note sits in the true middle
-  w.addSpacer(FR + GAP);
+  // TW leaves out the little gap iOS keeps beside the centred words; the wide one is the shortest for its words, so it starts at 17
+  const TW = W - 2 * PAD - 16, TOP = small ? 15 : med ? 17 : 28;
+  // as much room above the note as the footer takes below it, so the note sits in the true middle;
+  // a longer note gets smaller, then moves up only as far as it needs, so all of it always shows (8% kept spare in case the widget is smaller than planned)
+  const even = H - 2 * PAD - 2 * (FR + GAP), all = H - 2 * PAD - (FR + GAP);
+  const z = fit(words, TOP, TW, even * 0.92) || fit(words, TOP, TW, all * 0.92) || 8;
+  w.addSpacer(Math.max(0, Math.min(FR + GAP, Math.floor(all - tall(words, z, TW)))));
   w.addSpacer();
   const tr = w.addStack(); tr.addSpacer();
-  const t = tr.addText(words); t.font = serif(z); t.textColor = INK; t.lineLimit = lines(z, room); t.minimumScaleFactor = 0.9; t.centerAlignText();
+  // no line limit: whatever happens, iOS shrinks the words rather than cutting them off
+  const t = tr.addText(words); t.font = serif(z); t.textColor = INK; t.lineLimit = 0; t.minimumScaleFactor = 0.6; t.centerAlignText();
   tr.addSpacer();
   w.addSpacer();
   w.addSpacer(GAP);
