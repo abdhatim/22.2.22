@@ -395,7 +395,10 @@ const cloudStore = {
   remove(table, match) { return this.send({ op: 'remove', table, match }); },
   async run(w) {
     const q = w.op === 'upsert' ? sb.from(w.table).upsert(w.row, { onConflict: w.keys.join(',') }) : sb.from(w.table).delete().match(w.match);
-    const { error } = await q;
+    const { error, status } = await q;
+    /* the server busy or down for a moment (5xx, too many requests, a sign-in being renewed) is not a no:
+       the change stays on this phone and goes out on the next try, like with no connection */
+    if (error && (status >= 500 || status === 429 || status === 408 || status === 401)) throw new Error(`network: the server could not take it just now (${status})`);
     if (error) throw error;
   },
   /* with no connection a change is kept on this phone and goes out, in order, once we are back */
@@ -470,8 +473,11 @@ function ask(title, line, ok = 'Remove') {
       <h2 id="ask-t">${esc(title)}</h2>${line ? `<p id="ask-l">${esc(line)}</p>` : ''}
       <div class="dialog-actions"><button type="button" class="secondary" data-a="no">Cancel</button><button type="button" class="primary danger" data-a="yes">${esc(ok)}</button></div></div>`;
     const before = document.activeElement;
+    let over = false;
     const done = v => {
+      if (over) return; over = true;
       document.removeEventListener('keydown', key, true);
+      window.removeEventListener('hashchange', away);
       ov.classList.add('out');
       setTimeout(() => ov.parentNode && ov.parentNode.removeChild(ov), 180);
       if (before && before.focus) before.focus({ preventScroll: true });
@@ -482,7 +488,10 @@ function ask(title, line, ok = 'Remove') {
       if (e.key === 'Tab') { const b = $$('button', ov); const i = b.indexOf(document.activeElement); e.preventDefault(); b[(i + (e.shiftKey ? b.length - 1 : 1)) % b.length].focus(); }
     };
     ov.onclick = e => { const a = e.target.closest('[data-a]'); if (a) done(a.dataset.a === 'yes'); else if (e.target === ov) done(false); };
+    /* leaving the page (the phone's back swipe) answers Cancel: it never stays behind, asking about a page you left */
+    const away = () => done(false);
     document.addEventListener('keydown', key, true);
+    window.addEventListener('hashchange', away);
     document.body.appendChild(ov);
     $('[data-a="yes"]', ov).focus();
   });
@@ -630,14 +639,16 @@ function skeleton() {
 
 /* ---------- routing ---------- */
 const VIEWS = { list: '#view-list', item: '#view-film', notes: '#view-notes', note: '#view-note', profile: '#view-profile', us: '#view-us', map: '#view-map' };
+/* a link with a broken %-code (cut short when pasted) is read as it stands instead of stopping the app */
+const unpct = x => { try { return decodeURIComponent(x); } catch (e) { return x; } };
 function parseRoute() {
   const [page, arg] = location.hash.replace(/^#\/?/, '').split('/');
-  if (KINDS[page] && arg) return { v: 'item', kind: page, id: decodeURIComponent(arg) };
-  if (page === 'note' && arg) return { v: 'note', id: decodeURIComponent(arg) };
+  if (KINDS[page] && arg) return { v: 'item', kind: page, id: unpct(arg) };
+  if (page === 'note' && arg) return { v: 'note', id: unpct(arg) };
   if (page === 'notes') return { v: 'notes' };
   if (page === 'profile') return { v: 'profile' };
   if (page === 'us') return { v: 'us' };
-  if (page === 'map') return arg ? { v: 'map', id: decodeURIComponent(arg) } : { v: 'map' };
+  if (page === 'map') return arg ? { v: 'map', id: unpct(arg) } : { v: 'map' };
   return { v: 'list', kind: page === 'shows' ? 'show' : page === 'books' ? 'book' : 'film' };
 }
 const scrollKey = r => r.v === 'notes' ? 'notes' : r.kind;
@@ -711,6 +722,8 @@ const TOP = ['list', 'notes', 'us', 'map'];
 const isTabSwitch = (a, b) => !!a && TOP.includes(a.v) && TOP.includes(b.v) && !(a.v === 'map' && a.id) && !(b.v === 'map' && b.id);
 function navigate() {
   state.navigated = true;
+  /* going back (the phone's back swipe) or following a link closes an open sheet, so it never covers the next page */
+  closeModal();
   if (Date.now() - swipedAt < 1500) { swipedAt = 0; state.still = true; route(); state.still = false; return; }
   if (isTabSwitch(state.route, parseRoute())) { state.tabSwitch = true; try { route(); } finally { state.tabSwitch = false; } return; }
   if (!document.startViewTransition || calm() || !state.route) { route(); return; }
@@ -739,7 +752,7 @@ function chrome() {
   if (box.hidden !== away) { box.hidden = away; if (away) { $('#results').hidden = true; } }
   if (state.chromeFor === sec) return;
   state.chromeFor = sec;
-  searchSeq++;
+  searchSeq++; $('#results').innerHTML = '';
   const q = $('#q');
   q.value = ''; state.noteFilter = ''; $('#q-clear').hidden = true;
   q.placeholder = media ? KINDS[sec].search : 'benfakar f eh?';
@@ -1691,6 +1704,9 @@ function leaveNote(id) {
 }
 async function newNote() {
   if (blocked('notes')) { toast('Apply the database migrations in Supabase first.'); return; }
+  /* a second tap before the first page opens goes to that same blank page, not a second one */
+  const spare = fresh && state.notes.get(fresh);
+  if (spare && spare.local && !spare.title.trim() && !spare.body.trim()) { location.hash = '#/note/' + spare.id; return; }
   /* kept on this phone until something is written, so a page opened by mistake leaves nothing behind */
   const n = { id: uuid(), title: '', body: '', updated_by: state.me.id, updated_by_name: state.me.name, created_at: nowISO(), updated_at: nowISO(), local: true };
   state.notes.set(n.id, n);
@@ -3446,7 +3462,8 @@ function openImport(kind) {
     <div class="row" id="i-foot" hidden>
       <label class="foot-label" for="i-status"><span class="label">Add as</span><select id="i-status">${K.statuses.map(s => `<option value="${s}">${esc(K.tab[s])}</option>`).join('')}</select></label>
       <span class="sp"></span><button class="primary" id="i-add">Add selected</button></div></div>`;
-  $('#modal').hidden = false; document.body.style.overflow = 'hidden';
+  const mo = $('#modal'); if (mo.hidden || mo.classList.contains('out')) holdStill(true);
+  mo.classList.remove('out'); mo.hidden = false;
 
   let rows = [];
   $('#i-find').onclick = async () => {
@@ -3511,8 +3528,9 @@ function openImport(kind) {
 }
 function closeModal() {
   const m = $('#modal'); if (m.hidden || m.classList.contains('out')) return;
-  m.classList.add('out'); document.body.style.overflow = '';
-  setTimeout(() => { m.hidden = true; m.classList.remove('out'); }, calm() ? 0 : 200);
+  m.classList.add('out'); holdStill(false);
+  /* reopened while it was closing: leave it open */
+  setTimeout(() => { if (m.classList.contains('out')) { m.hidden = true; m.classList.remove('out'); } }, calm() ? 0 : 200);
 }
 
 /* ---------- sign in (shared mode only) ---------- */

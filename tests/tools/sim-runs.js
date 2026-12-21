@@ -21,6 +21,16 @@
       const end = box.scrollHeight - box.clientHeight;
       for (const [i, f] of [.33, .66, 1].entries()) { await scrollIn(box, end * f); await shot('scrolled-' + (i + 1)); }
     },
+    /* the cards that cast a shadow: reviews and the reaction picker, the confirm dialog, the import sheet */
+    async overlays() {
+      location.hash = '#/film/666277'; await wait(2000);
+      const rv = document.querySelector('.review'); if (rv) rv.scrollIntoView({ block: 'center' }); await wait(700); await shot('reviews');
+      const react = document.querySelector('[data-react]'); if (react) { react.click(); await wait(700); await shot('react-pick'); document.body.click(); await wait(400); }
+      window.scrollTo(0, document.body.scrollHeight); await wait(600);
+      $('#f-del').click(); await wait(900); await shot('confirm'); document.querySelector('.ask-ov [data-a="no"]').click(); await wait(500);
+      location.hash = '#/'; await wait(1500); $('#btn-import').click(); await wait(1200); await shot('import-sheet');
+      history.back(); await wait(1500); await shot('after-back');
+    },
     /* the books shelf once the covers have had time to come */
     async books() { $('.sections a[data-sec="book"]').click(); await wait(8000); await shot('shelf'); },
     /* every section from the bottom bar, then a film, a show, a book, a notebook page and the profile, each scrolled to its end */

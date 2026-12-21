@@ -50,7 +50,8 @@
 html,body{margin:0;}
 /* no page zoom anywhere: fingers scroll the page, and the map does its own pinch and double tap */
 html{touch-action:pan-x pan-y;}
-body{background:var(--paper);color:var(--ink);font-family:var(--text);font-size:17px;line-height:1.5;
+/* a word too long for its line (a pasted link, a long laugh) breaks rather than pushing the page sideways */
+body{overflow-wrap:break-word;background:var(--paper);color:var(--ink);font-family:var(--text);font-size:17px;line-height:1.5;
   font-optical-sizing:auto;-webkit-font-smoothing:antialiased;padding-bottom:env(safe-area-inset-bottom);transition:background .3s,color .3s;}
 button,input,select,textarea{font:inherit;color:inherit;}
 button{cursor:pointer;text-transform:inherit;letter-spacing:inherit;}
@@ -375,7 +376,7 @@ a.ticket:active{transform:scale(.985);transition-duration:.1s;}
 .review header{display:flex;align-items:center;gap:12px;margin-bottom:12px;}
 .review .seal{width:34px;height:34px;font-size:15px;}
 .review .who{font-weight:600;font-size:16px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-.review p{margin:0;font-size:16.5px;line-height:1.6;white-space:pre-wrap;}
+.review p{margin:0;font-size:16.5px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere;}
 .review .none{color:var(--ink-soft);}
 .review footer{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-top:14px;min-height:26px;color:var(--ink-soft);font-size:11px;}
 .review footer .text-btn{color:var(--accent);font-size:11px;}

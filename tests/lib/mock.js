@@ -68,6 +68,7 @@ function createMock() {
     if (m.down) return route.abort('internetdisconnected');
     if (m.hang) return new Promise(() => {});   // the connection is up, but nothing ever comes back
     if (m.slow) await new Promise(r => setTimeout(r, m.slow));
+    if (m.busy && method !== 'GET' && !u.pathname.startsWith('/auth/')) return json(route, 503, { message: 'upstream connect error or disconnect/reset before headers' });   // up, but refusing writes for a moment
     const path = u.pathname;
     let body = null; try { body = req.postData() ? JSON.parse(req.postData()) : null; } catch (e) { /* none */ }
     m.log.push(`${method} ${path}${u.search}`);

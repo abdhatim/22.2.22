@@ -33,13 +33,14 @@ const SUITES = [
   { name: 'map', file: 'app/map.js' },
   { name: 'edge', file: 'app/edge.js' },
   { name: 'network', file: 'app/network.js' },
+  { name: 'explore', file: 'app/explore.js' },
   { name: 'layout-chromium', file: 'app/layout.js', args: ['chromium'], slow: true },
   { name: 'layout-webkit', file: 'app/layout.js', args: ['webkit'], slow: true },
   { name: 'states-chromium', file: 'app/states.js', args: ['chromium'], slow: true },
   { name: 'states-webkit', file: 'app/states.js', args: ['webkit'], slow: true },
 ];
 /* about how long each takes alone, in seconds: the longest start first, so the run ends when the last short one does */
-const TOOK = { 'states-webkit': 420, 'states-chromium': 380, 'layout-webkit': 120, 'layout-chromium': 110, edge: 123, fixes: 107, 'qa-webkit': 101, 'qa-chromium': 100, map: 100, stubs: 77, social: 73, us: 57, wrap: 48, network: 30, pick: 34, push: 31, faces: 17 };
+const TOOK = { explore: 200, 'states-webkit': 420, 'states-chromium': 380, 'layout-webkit': 120, 'layout-chromium': 110, edge: 123, fixes: 107, 'qa-webkit': 101, 'qa-chromium': 100, map: 100, stubs: 77, social: 73, us: 57, wrap: 48, network: 30, pick: 34, push: 31, faces: 17 };
 
 function run(suite, base) {
   return new Promise(resolve => {
