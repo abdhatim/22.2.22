@@ -848,6 +848,15 @@ async function addItem(kind, id, status, doc) {
 }
 
 let searchT, searchSeq = 0;
+/* on a phone the keyboard covers the bottom of the screen without making the page shorter, so while it is up
+   the results end where the keyboard begins, and the last ones can still be scrolled into view */
+const touchy = matchMedia('(pointer: coarse)');
+function fitResults() {
+  const box = $('#results'), vv = window.visualViewport;
+  if (!box) return;
+  if (box.hidden || !vv || !touchy.matches || !document.documentElement.classList.contains('kb')) { box.style.maxHeight = ''; return; }
+  box.style.maxHeight = Math.max(140, Math.floor(vv.offsetTop + vv.height - box.getBoundingClientRect().top - 10)) + 'px';
+}
 function onSearch() {
   clearTimeout(searchT);
   const q = $('#q').value.trim();
@@ -876,7 +885,7 @@ function onSearch() {
     box.innerHTML = '<div class="r-ours"></div><div class="r-add"></div>'; box.dataset.kind = kind;
     mine = $('.r-ours', box); adds = $('.r-add', box);
   }
-  box.hidden = false; mine.innerHTML = oursHtml;
+  box.hidden = false; mine.innerHTML = oursHtml; fitResults();
   if ($('.res', adds)) adds.classList.add('wait');
   else adds.innerHTML = `<div class="res-h label">Add</div><div class="res-note loading">Searching</div>`;
   const put = html => { adds.classList.remove('wait'); adds.innerHTML = html; };
@@ -3657,7 +3666,7 @@ function wire() {
   });
   $('#q-clear').onclick = () => { $('#q').value = ''; onSearch(); $('#results').hidden = true; $('#q').focus(); };
   document.addEventListener('load', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.art')) { t.classList.add('ok'); seenImg.add(t.getAttribute('src')); } }, true);
-  $('#q').addEventListener('focus', () => { if (state.section !== 'notes' && $('#results').innerHTML && $('#q').value.trim().length > 1) $('#results').hidden = false; });
+  $('#q').addEventListener('focus', () => { if (state.section !== 'notes' && $('#results').innerHTML && $('#q').value.trim().length > 1) { $('#results').hidden = false; fitResults(); } });
   document.addEventListener('click', e => {
     if (!e.target.closest('.searchbox')) $('#results').hidden = true;
     const add = e.target.closest('[data-add]');
@@ -3674,8 +3683,12 @@ function wire() {
       return;
     }
     if (e.target.closest('[data-act="note"]')) { newNote(); return; }
-    if (e.target.closest('[data-close]') || e.target.id === 'modal') closeModal();
+    if (e.target.closest('[data-close]')) closeModal();
   });
+  /* the iPhone sends a tap's click only to something that listens for it itself, never to plain page around it,
+     so the backdrop has its own listener, and a touch anywhere outside the search closes its results */
+  $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
+  document.addEventListener('pointerdown', e => { if (!e.target.closest('.searchbox')) $('#results').hidden = true; });
   document.addEventListener('error', e => { const t = e.target; if (t && t.tagName === 'IMG' && t.closest('.art')) t.remove(); }, true);
   document.addEventListener('keydown', e => {
     const inField = /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement.tagName) || document.activeElement.isContentEditable;
@@ -3697,8 +3710,9 @@ function wire() {
   watchEdgeSwipe();
   /* typing: the bottom bar steps aside (style.css, phones only) and comes back when the keyboard goes */
   const field = el => !!el && (el.tagName === 'TEXTAREA' || el.isContentEditable || (el.tagName === 'INPUT' && !/^(checkbox|radio|range|color|file|button|submit|reset|image|hidden)$/.test(el.type)));
-  document.addEventListener('focusin', e => { if (field(e.target)) document.documentElement.classList.add('kb'); });
-  document.addEventListener('focusout', () => setTimeout(() => { if (!field(document.activeElement)) document.documentElement.classList.remove('kb'); }, 60));
+  document.addEventListener('focusin', e => { if (field(e.target)) document.documentElement.classList.add('kb'); fitResults(); });
+  document.addEventListener('focusout', () => setTimeout(() => { if (!field(document.activeElement)) document.documentElement.classList.remove('kb'); fitResults(); }, 60));
+  if (window.visualViewport) { visualViewport.addEventListener('resize', fitResults); visualViewport.addEventListener('scroll', fitResults); }
   document.addEventListener('focusout', () => setTimeout(() => {
     if (state.noteStale && state.route && state.route.v === 'note' && !noteDraft && !typing()) renderNote();
   }, 60));

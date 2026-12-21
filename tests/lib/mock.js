@@ -174,6 +174,7 @@ function createMock() {
     return json(route, 405, null);
   }
 
+  m.handle = handle;   // for tests/tools/sim.js, which serves the stand-in over plain http
   // a page signed in as `id` (or signed out when id is null)
   m.page = async (browser, id, opts = {}) => {
     const ctx = await browser.newContext({ viewport: opts.viewport || { width: 390, height: 844 }, deviceScaleFactor: opts.dpr || 1, colorScheme: opts.dark ? 'dark' : 'light', reducedMotion: opts.reduced ? 'reduce' : 'no-preference', ...(opts.ctx || {}) });

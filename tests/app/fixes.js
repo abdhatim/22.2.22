@@ -230,6 +230,31 @@ const FAKE = `(() => {
       ok(p.errors.length === 0, 'touch: no page errors ' + p.errors.join(' | '));
       await p.ctx.close();
     }
+    // ---- 10. phone search: a touch outside closes the results, the backdrop closes a sheet, and with the keyboard up the results end above it
+    {
+      const m = world();
+      const p = await m.page(b, A, { viewport: { width: 390, height: 844 }, ctx: { hasTouch: true, isMobile: b.browserType().name() === 'chromium' } });
+      await p.goto(BASE + '#/film', { waitUntil: 'networkidle' }); await wait(900); await skipGreet(p);
+      await p.focus('#q'); await p.keyboard.type('past'); await p.waitForSelector('#results .res.mine'); await wait(200);
+      await p.dispatchEvent('#grid', 'pointerdown');
+      ok(await p.$eval('#results', r => r.hidden), 'phone: a touch outside the search closes its results');
+      await p.keyboard.press('Backspace'); await p.keyboard.type('t'); await p.waitForSelector('#results:not([hidden])'); await wait(100);
+      const fit = await p.evaluate(() => ({ coarse: matchMedia('(pointer: coarse)').matches, kb: document.documentElement.classList.contains('kb'), max: document.querySelector('#results').style.maxHeight }));
+      if (fit.coarse) {
+        ok(fit.kb && fit.max, 'phone: typing sizes the results to the screen ' + JSON.stringify(fit));
+        await p.setViewportSize({ width: 390, height: 480 }); await wait(250);   // the keyboard takes the bottom of the screen
+        const r = await p.$eval('#results', x => ({ bottom: Math.round(x.getBoundingClientRect().bottom), vv: Math.round(visualViewport.height) }));
+        ok(r.bottom <= r.vv, `phone: with the keyboard up, the results end above it (${r.bottom} <= ${r.vv})`);
+        await p.setViewportSize({ width: 390, height: 844 }); await wait(150);
+      } else ok(b.browserType().name() === 'webkit', 'phone: a touch phone reports a coarse pointer');
+      await p.$eval('#q', q => q.blur()); await wait(120);
+      ok(await p.$eval('#results', x => !x.style.maxHeight), 'phone: without the keyboard the results keep their own height');
+      await p.click('#btn-import'); await p.waitForSelector('#modal:not([hidden])'); await wait(300);
+      await p.mouse.click(4, 4); await wait(400);
+      ok(await p.$eval('#modal', x => x.hidden), 'phone: a tap on the backdrop closes the sheet');
+      ok(p.errors.length === 0, 'phone: no page errors ' + p.errors.join(' | '));
+      await p.ctx.close();
+    }
     // the drawings come alive: a tap or a hold steps them forward, big over the page, and both use what they hold (one scene per page)
     {
       const m = world();
