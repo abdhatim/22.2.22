@@ -859,7 +859,7 @@ function onSearch() {
     return;
   }
   const kind = state.section, K = KINDS[kind];
-  if (q.length < 2) { box.hidden = true; searchSeq++; return; }
+  if (q.length < 2) { box.hidden = true; box.innerHTML = ''; searchSeq++; return; }
   /* one box: what we already have shows at once, things to add arrive underneath */
   const ql = q.toLowerCase();
   const ours = [...state.items[kind].values()].filter(m => hay(m).includes(ql))
@@ -869,7 +869,17 @@ function onSearch() {
     return `<div class="res mine" data-open="${esc(m.id)}" data-kind="${kind}" role="button">${thumb ? `<img alt="" src="${esc(thumb)}">` : '<div class="ph"></div>'}<div class="info"><div class="t">${bdi(m.details.title)}</div><div class="o">${metaHtml(m)}</div></div><span class="label where">${esc(K.tab[m.status])}</span></div>`;
   }).join('') : '';
   const seq = ++searchSeq;
-  box.hidden = false; box.innerHTML = oursHtml + `<div class="res-h label">Add</div><div class="res-note loading">Searching</div>`;
+  /* two parts: our own matches change at once; the rows to add stay on screen, dimmed, until the next answer replaces them,
+     so typing a letter never empties the box, reloads the posters or makes it jump */
+  let mine = $('.r-ours', box), adds = $('.r-add', box);
+  if (!mine || !adds || box.dataset.kind !== kind) {
+    box.innerHTML = '<div class="r-ours"></div><div class="r-add"></div>'; box.dataset.kind = kind;
+    mine = $('.r-ours', box); adds = $('.r-add', box);
+  }
+  box.hidden = false; mine.innerHTML = oursHtml;
+  if ($('.res', adds)) adds.classList.add('wait');
+  else adds.innerHTML = `<div class="res-h label">Add</div><div class="res-note loading">Searching</div>`;
+  const put = html => { adds.classList.remove('wait'); adds.innerHTML = html; };
   searchT = setTimeout(async () => {
     try {
       /* "crash (2004)" narrows to that year; a bare number stays part of the title (Blade Runner 2049) */
@@ -877,16 +887,17 @@ function onSearch() {
       const rs = (await SEARCH[kind](ym ? ym[1] : q, ym ? ym[2] : undefined)).filter(r => !ours.some(m => m.id === r.id)).slice(0, 8);
       if (seq !== searchSeq) return;
       lastResults = new Map(rs.map(r => [r.id, r]));
-      const head = oursHtml + (oursHtml ? '<div class="res-h label">Add</div>' : '');
-      if (!rs.length) { box.innerHTML = head + '<div class="res-note">Mala2nash 7aga. Maybe with the year, like crash (2004)?</div>'; return; }
-      box.innerHTML = head + rs.map(r => {
+      const head = '<div class="res-h label">Add</div>';
+      if (!rs.length) { put((oursHtml ? head : '') + '<div class="res-note">Mala2nash 7aga. Maybe with the year, like crash (2004)?</div>'); return; }
+      box.scrollTop = 0;
+      put((oursHtml ? head : '') + rs.map(r => {
         const img = r.thumb ? `<img alt="" src="${esc(r.thumb)}">` : '<div class="ph"></div>';
         const acts = state.items[kind].has(r.id)
           ? `<button class="secondary" data-open="${esc(r.id)}" data-kind="${kind}">3andena ✓</button>`
           : K.adds.map((s, i) => `<button class="${i ? 'secondary' : 'primary'}" data-add="${esc(r.id)}" data-kind="${kind}" data-st="${s}">+ ${esc(K.tab[s])}</button>`).join('');
         return `<div class="res" data-res="${esc(r.id)}">${img}<div class="info"><div class="t">${esc(r.title)}<span class="y">${esc(r.year)}</span></div><div class="o">${esc(r.sub)}</div></div><div class="acts">${acts}</div></div>`;
-      }).join('');
-    } catch (e) { if (seq === searchSeq) box.innerHTML = oursHtml + `<div class="res-note">${netErr(e) ? 'No connection, so no search right now. Your list still works.' : esc(e.message)}</div>`; }
+      }).join(''));
+    } catch (e) { if (seq === searchSeq) put(`<div class="res-note">${netErr(e) ? 'No connection, so no search right now. Your list still works.' : esc(e.message)}</div>`); }
   }, 300);
 }
 

@@ -68,6 +68,17 @@ const noErrors = p => expect(!p.errors.length, 'page errors: ' + p.errors.join('
       const adds = await p.$$eval('#results [data-add]', b => b.map(x => x.dataset.add));
       expect(!adds.includes('666277'), 'Past Lives offered to add again');
     });
+    await tc('SE1b', 'Typing on keeps the rows on screen, dimmed, until the new ones come; the box scrolls with no filter', async () => {
+      await p.fill('#q', 'past li');
+      const mid = await p.evaluate(() => ({ rows: document.querySelectorAll('#results .r-add .res').length, wait: !!document.querySelector('#results .r-add.wait'),
+        searching: !!document.querySelector('#results .res-note.loading'), mine: document.querySelector('#results .res.mine .t')?.textContent }));
+      expect(mid.rows > 0 && mid.wait && !mid.searching, JSON.stringify(mid));
+      expect(mid.mine === 'Past Lives', 'own match gone: ' + mid.mine);
+      await p.waitForSelector('#results .r-add:not(.wait) .res', { timeout: 15000 });
+      expect(await p.$eval('#results', b => getComputedStyle(b).filter) === 'none', 'results box has a filter, which Safari paints in part when it scrolls');
+      await p.fill('#q', ''); expect(await p.$eval('#results', b => b.hidden && !b.innerHTML), 'clearing left old rows behind');
+      await p.fill('#q', 'past'); await p.waitForSelector('#results .r-add:not(.wait) .res', { timeout: 15000 });
+    });
     await tc('SE2', 'Arrow keys pick a row, Escape clears', async () => {
       await p.focus('#q'); await p.keyboard.press('ArrowDown');
       expect(await p.$('#results .res.active'), 'no highlighted row');
