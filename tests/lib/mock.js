@@ -180,7 +180,7 @@ function createMock() {
   m.page = async (browser, id, opts = {}) => {
     const ctx = await browser.newContext({ viewport: opts.viewport || { width: 390, height: 844 }, deviceScaleFactor: opts.dpr || 1, colorScheme: opts.dark ? 'dark' : 'light', reducedMotion: opts.reduced ? 'reduce' : 'no-preference', ...(opts.ctx || {}) });
     const p = await ctx.newPage();
-    p.errors = []; p.on('pageerror', e => p.errors.push(e.message));
+    p.errors = []; p.on('pageerror', e => { if (!p.url().startsWith('about:')) p.errors.push(e.message); });   /* not the blank page before the app: our start script can't reach storage there */
     p.on('console', msg => { if (msg.type() === 'error' && !/websocket|realtime|ERR_INTERNET_DISCONNECTED|Failed to load resource|ERR_FAILED/i.test(msg.text())) p.errors.push('console: ' + msg.text()); });
     await p.route('**/config.js*', r => r.fulfill({ contentType: 'application/javascript', body: `window.CONFIG={TMDB_KEY:"${KEY}",SUPABASE_URL:"${URL_}",SUPABASE_ANON_KEY:"anon"${opts.push ? `,PUSH_KEY:"${opts.push}"` : ''}${opts.maps === false ? '' : ',MAPS_KEY:"test-key"'}${opts.config || ''}};` }));
     await p.route(URL_ + '/**', handle);

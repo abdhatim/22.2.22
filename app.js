@@ -19,7 +19,11 @@ const MODE_KEY = '2222.mode';
 const tabKey = k => k === 'film' ? '2222.tab' : '2222.tab.' + k;
 
 function localGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
-function localSet(k, v) { try { localStorage.setItem(k, v); } catch (e) { /* storage blocked */ } }
+/* a full phone drops the copy of the list kept for a quick start (it comes back from the server) to make room for what matters */
+function localSet(k, v) {
+  try { localStorage.setItem(k, v); return true; }
+  catch (e) { if (k === '2222.cache') return false; try { localStorage.removeItem('2222.cache'); localStorage.setItem(k, v); return true; } catch (e2) { return false; } }
+}
 
 /* ---------- the three shelves ---------- */
 const KINDS = {
@@ -257,10 +261,16 @@ const localStore = {
 /* ---------- changes waiting for a connection ---------- */
 const OUTBOX = '2222.outbox';
 const netErr = e => navigator.onLine === false || (!(e && e.code) && /fetch|network|load failed|timed? ?out/i.test(String((e && e.message) || e || '')));
+/* if the phone has no room left, the queue is held in memory until it is sent */
+let heldQueue = null;
 const outbox = {
-  all() { try { return JSON.parse(localGet(OUTBOX)) || []; } catch (e) { return []; } },
+  all() { if (heldQueue) return heldQueue.slice(); try { return JSON.parse(localGet(OUTBOX)) || []; } catch (e) { return []; } },
   mine() { return state.me ? this.all().filter(w => w.uid === state.me.id) : []; },
-  save(q) { if (q.length) localSet(OUTBOX, JSON.stringify(q)); else try { localStorage.removeItem(OUTBOX); } catch (e) { /* storage blocked */ } },
+  save(q) {
+    heldQueue = null;
+    if (!q.length) try { localStorage.removeItem(OUTBOX); } catch (e) { /* storage blocked */ }
+    else if (!localSet(OUTBOX, JSON.stringify(q))) heldQueue = q.slice();
+  },
   push(w) { this.save([...this.all(), w]); },
   /* drops the oldest of ours: the one just sent */
   shift() { const q = this.all(), i = q.findIndex(w => w.uid === state.me.id); if (i >= 0) { q.splice(i, 1); this.save(q); } },
@@ -271,7 +281,7 @@ function flushOutbox() {
   if (!flushing) flushing = (async () => {
     let refused = 0, sent = 0;
     for (let w; (w = outbox.mine()[0]);) {
-      try { await cloudStore.run(w); sent++; }
+      try { if (!(await sendQueuedNote(w))) await cloudStore.run(w); sent++; }
       catch (e) { if (netErr(e)) throw e; refused++; }
       outbox.shift();
     }
@@ -281,6 +291,17 @@ function flushOutbox() {
     else if (sent && wasOff) toast('Kollo et7afaz ✓');
   })().finally(() => { flushing = null; });
   return flushing;
+}
+/* a page written offline goes out merged with the page as it is saved now, so words she wrote meanwhile stay.
+   true once it is saved; false to send it as it is (a page that is gone, or not a page) */
+async function sendQueuedNote(w) {
+  if (w.table !== 'notes' || w.op !== 'upsert' || !w.base) return false;
+  for (let tries = 0; tries < 3; tries++) {
+    const latest = await cloudStore.latestNote(w.row.id); if (!latest) return false;
+    const m = mergeNote(w.base, w.row, latest);
+    if (await cloudStore.saveNoteIf({ ...w.row, title: m.title, body: m.body }, latest.updated_at)) return true;
+  }
+  return false;
 }
 /* ---------- deletes that wait out their Undo ---------- */
 /* the server hears about a delete only once Undo is gone, so Undo just puts it back on screen:
@@ -362,10 +383,20 @@ const keptSession = () => {
     return s && s.refresh_token && s.user && s.user.id ? s : null;
   } catch (e) { return null; }
 };
+/* where the sign-in is kept: on the phone when there is room, and in memory as well, so a full phone doesn't sign you out */
+const authStore = (() => {
+  const memo = new Map();
+  return {
+    getItem: k => memo.has(k) ? memo.get(k) : localGet(k),
+    /* an old sign-in left behind would be refused next time, so it goes if the new one can't be kept */
+    setItem: (k, v) => { memo.set(k, v); if (!localSet(k, v)) try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } },
+    removeItem: k => { memo.delete(k); try { localStorage.removeItem(k); } catch (e) { /* storage blocked */ } },
+  };
+})();
 const cloudStore = {
   kind: 'cloud',
   async init() {
-    sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { global: { fetch: patient } });
+    sb = supabase.createClient(C.SUPABASE_URL, C.SUPABASE_ANON_KEY, { global: { fetch: patient }, auth: { storage: authStore } });
     /* the link from Forgot password signs you in; then it is time to pick a new one */
     sb.auth.onAuthStateChange(ev => {
       if (ev === 'PASSWORD_RECOVERY') { state.recovery = true; if (state.route) recover(); }
@@ -391,7 +422,7 @@ const cloudStore = {
     if (error) throw error;
     return data;
   },
-  upsert(table, row, keys) { return this.send({ op: 'upsert', table, row, keys }); },
+  upsert(table, row, keys, more) { return this.send({ op: 'upsert', table, row, keys, ...more }); },
   remove(table, match) { return this.send({ op: 'remove', table, match }); },
   async run(w) {
     const q = w.op === 'upsert' ? sb.from(w.table).upsert(w.row, { onConflict: w.keys.join(',') }) : sb.from(w.table).delete().match(w.match);
@@ -412,6 +443,13 @@ const cloudStore = {
     }
     try { await this.run(w); }
     catch (e) { if (!netErr(e)) throw e; outbox.push(w); offline(); }
+  },
+  /* saves a page only if nobody saved it since it was read (its updated_at then): true when saved, false when someone was first */
+  async saveNoteIf(row, seen) {
+    const { data, error, status } = await sb.from('notes').update(row).eq('id', row.id).eq('updated_at', seen).select('id');
+    if (error && (status >= 500 || status === 429 || status === 408 || status === 401)) throw new Error(`network: the server could not take it just now (${status})`);
+    if (error) throw error;
+    return !!(data && data.length);
   },
   async latestNote(id) {
     try {
@@ -1277,7 +1315,7 @@ function wireSocial(it, el) {
 /* a half-written review is kept on this phone until it is saved or thrown away */
 const draftKey = it => `2222.draft.${it.kind}.${it.id}`;
 const getDraft = it => { try { return JSON.parse(localGet(draftKey(it))); } catch (e) { return null; } };
-const setDraft = (it, v) => { try { if (v) localStorage.setItem(draftKey(it), JSON.stringify(v)); else localStorage.removeItem(draftKey(it)); } catch (e) { /* storage blocked */ } };
+const setDraft = (it, v) => { if (v) localSet(draftKey(it), JSON.stringify(v)); else try { localStorage.removeItem(draftKey(it)); } catch (e) { /* storage blocked */ } };
 function editorCard(it, mine) {
   const has = mine && hasWords(mine), draft = getDraft(it);
   const text = draft ? draft.review || '' : (mine && mine.review) || '';
@@ -1541,12 +1579,53 @@ let noteT = null, noteDraft = null, saving = Promise.resolve(), fresh = null;
 /* what each open page looked like when you started typing, so a change from the other phone in the meantime is kept, not overwritten */
 const noteBase = new Map();
 const itemKey = i => i.text.trim().toLowerCase();
+/* a three-way merge of two edits of the same list (lines, or words in a line): what only one of you changed is taken as is;
+   where you both changed the same stretch, it tries word by word, and failing that keeps both, hers first, so nothing typed is lost */
+function lcsPairs(a, b) {
+  const n = a.length, m = b.length;
+  if (n * m > 4e6) return null;
+  const L = Array.from({ length: n + 1 }, () => new Uint32Array(m + 1));
+  for (let i = n - 1; i >= 0; i--) for (let j = m - 1; j >= 0; j--) L[i][j] = a[i] === b[j] ? L[i + 1][j + 1] + 1 : Math.max(L[i + 1][j], L[i][j + 1]);
+  const at = new Array(n).fill(-1);
+  for (let i = 0, j = 0; i < n && j < m;) { if (a[i] === b[j]) { at[i] = j; i++; j++; } else if (L[i + 1][j] >= L[i][j + 1]) i++; else j++; }
+  return at;
+}
+function merge3(B, M, T, inner) {
+  const mm = lcsPairs(B, M), tm = lcsPairs(B, T);
+  if (!mm || !tm) return [...T, ...M.filter(x => !T.includes(x))];
+  const out = [], eq = (x, y) => x.length === y.length && x.every((v, i) => v === y[i]);
+  let i = 0, j = 0, k = 0;
+  const chunk = (b, je, ke) => {
+    const cb = B.slice(i, b), cm = M.slice(j, je), ct = T.slice(k, ke);
+    const has = (x, y) => y.length <= x.length && (eq(x.slice(0, y.length), y) || eq(x.slice(x.length - y.length), y));
+    if (eq(cm, cb)) out.push(...ct);
+    else if (eq(ct, cb) || eq(cm, ct)) out.push(...cm);
+    /* one of you only wrote on from what the other wrote: that is one change, not two */
+    else if (has(cm, ct) && has(cm, cb)) out.push(...cm);
+    else if (has(ct, cm) && has(ct, cb)) out.push(...ct);
+    else out.push(...((inner && inner(cb, cm, ct)) || [...ct, ...cm]));
+  };
+  for (let b = 0; b < B.length; b++) {
+    if (mm[b] < j || tm[b] < k || mm[b] < 0 || tm[b] < 0) continue;
+    chunk(b, mm[b], tm[b]); out.push(B[b]); i = b + 1; j = mm[b] + 1; k = tm[b] + 1;
+  }
+  chunk(B.length, M.length, T.length);
+  return out;
+}
+const words = s => s.split(/(\s+)/).filter(x => x !== '');
+const mergeWords = (b, m, t) => {
+  const glue = parts => parts.reduce((acc, w) => acc && w && !/\s$/.test(acc) && !/^\s/.test(w) ? acc + ' ' + w : acc + w, '');
+  return glue(merge3(words(b), words(m), words(t), (cb, cm, ct) => [glue(ct), glue(cm)].filter(Boolean)));
+};
+/* new lines both of you added in the same place stay lines of their own; a line you both changed is merged word by word */
+const mergeLines = (b, m, t) => merge3(b.split('\n'), m.split('\n'), t.split('\n'),
+  (cb, cm, ct) => cb.length ? mergeWords(cb.join('\n'), cm.join('\n'), ct.join('\n')).split('\n') : null).join('\n');
 function mergeNote(base, mine, theirs) {
   /* base: the page as your screen last drew it. If the saved page still matches it, nobody else changed anything */
   if (!base || !theirs || (theirs.title === base.title && theirs.body === base.body)) return mine;
-  const title = mine.title !== base.title ? mine.title : theirs.title;
+  const title = mine.title === base.title ? theirs.title : theirs.title === base.title ? mine.title : mergeWords(base.title, mine.title, theirs.title);
   const B = splitNote(base.body), M = splitNote(mine.body), T = splitNote(theirs.body);
-  const text = M.text !== B.text ? M.text : T.text;
+  const text = M.text === B.text ? T.text : T.text === B.text ? M.text : mergeLines(B.text, M.text, T.text);
   const same = (x, y) => x.length === y.length && x.every((a, i) => a.text === y[i].text && a.done === y[i].done);
   let items;
   if (same(M.items, B.items)) items = T.items;
@@ -1668,15 +1747,27 @@ function flushNote() {
   saving = saving.then(async () => {
     const n = state.notes.get(draft.id); if (!n) return;
     /* read the page as it is saved now, so a change she made a moment ago is merged in, not overwritten */
-    const theirs = (!n0.local && cloudStore.latestNote && isCloud() ? await cloudStore.latestNote(draft.id) : null) || n0;
-    const merged = mergeNote(noteBase.get(draft.id), draft, theirs);
+    let theirs = (!n0.local && cloudStore.latestNote && isCloud() && navigator.onLine !== false ? await cloudStore.latestNote(draft.id) : null) || n0;
+    let merged, next;
+    /* if she saved the page between that read and this write, read it again and merge again, so neither save undoes the other */
+    for (let tries = 0; ; tries++) {
+      merged = mergeNote(noteBase.get(draft.id), draft, theirs);
+      next = { ...n, title: merged.title, body: merged.body, updated_by: state.me.id, updated_by_name: state.me.name, updated_at: nowISO() };
+      delete next.local;
+      /* if it has to wait for the connection, it keeps what it was written on, to be merged again when it goes */
+      const base = { base: { title: theirs.title, body: theirs.body } };
+      if (theirs === n0 || !theirs.updated_at || tries >= 3 || outbox.mine().length) { await state.store.upsert('notes', next, ['id'], base); break; }
+      let saved;
+      try { saved = await cloudStore.saveNoteIf(next, theirs.updated_at); }
+      catch (e) { if (!netErr(e)) throw e; await state.store.upsert('notes', next, ['id'], base); break; }
+      if (saved) break;
+      theirs = (await cloudStore.latestNote(draft.id)) || n0;
+    }
     const theirsKept = merged.title !== draft.title || merged.body !== draft.body;
-    const next = { ...n, title: merged.title, body: merged.body, updated_by: state.me.id, updated_by_name: state.me.name, updated_at: nowISO() };
-    delete next.local;
-    await state.store.upsert('notes', next, ['id']);
     if (state.notes.has(draft.id)) state.notes.set(draft.id, noteDraft && noteDraft.id === draft.id ? { ...next, title: noteDraft.title, body: noteDraft.body } : next);
-    /* the screen now matches what was saved, unless her change went in underneath it: then it stays the base until redrawn */
-    if (!theirsKept) noteBase.set(draft.id, { title: next.title, body: next.body, updated_at: next.updated_at });
+    /* what you go on typing builds on what you had when this was saved; her change, if any, is in the saved page,
+       so the next save takes it from there rather than counting your words twice */
+    noteBase.set(draft.id, { title: draft.title, body: draft.body, updated_at: next.updated_at });
     const here = state.route.v === 'note' && state.route.id === draft.id;
     if (here && !noteDraft) {
       state.dirty = false; $('#n-status').textContent = editedLine(next);
@@ -1690,6 +1781,22 @@ function flushNote() {
     clearTimeout(noteT); noteT = setTimeout(flushNote, 4000);
   });
   return saving;
+}
+/* the app put away or closed mid-word: what is not saved yet goes in the outbox at once, which outlives the page,
+   and is merged with the saved page when it goes out, as an offline change is. A save that waited on the server could be cut off */
+function stashNote() {
+  const draft = noteDraft, n0 = draft && state.notes.get(draft.id);
+  if (!draft || !n0 || !isCloud()) return flushNote();
+  clearTimeout(noteT); noteDraft = null;
+  if (n0.local && !draft.title.trim() && !draft.body.trim()) return;   /* a blank page opened by mistake */
+  const base = noteBase.get(draft.id) || n0;
+  const next = { ...n0, title: draft.title, body: draft.body, updated_by: state.me.id, updated_by_name: state.me.name, updated_at: nowISO() };
+  delete next.local;
+  state.notes.set(draft.id, next);
+  noteBase.set(draft.id, { title: draft.title, body: draft.body, updated_at: next.updated_at });
+  outbox.push({ op: 'upsert', table: 'notes', row: next, keys: ['id'], base: n0.local ? null : { title: base.title, body: base.body }, uid: state.me.id });
+  if (state.route.v === 'note' && state.route.id === draft.id) { state.dirty = false; $('#n-status').textContent = editedLine(next); }
+  flushOutbox().catch(offline);
 }
 function leaveNote(id) {
   const cur = noteDraft && noteDraft.id === id ? noteDraft : state.notes.get(id);
@@ -3722,8 +3829,8 @@ function wire() {
   window.addEventListener('focus', catchUp);
   window.addEventListener('online', catchUp);
   setInterval(catchUp, 60000);
-  document.addEventListener('visibilitychange', () => { if (document.hidden) flushNote(); else catchUp(); });
-  window.addEventListener('pagehide', () => flushNote());
+  document.addEventListener('visibilitychange', () => { if (document.hidden) stashNote(); else catchUp(); });
+  window.addEventListener('pagehide', () => stashNote());
   pullToRefresh();
   watchEdgeSwipe();
   /* typing: the bottom bar steps aside (style.css, phones only) and comes back when the keyboard goes */
